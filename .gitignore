@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-single/
+.cache/
+.wrangler/
+# Original photos keep their GPS data: only the resized, metadata-free copies in public/photos/ are committed.
+/photos/
+dist-preview/
+# Trip photo web copies live in the site's storage (npm run upload); only the photo lists in trips/ are committed.
+/public/photos/*/
+.dev.vars
+
+# Your own server's database and photos (npm start, Docker), and its settings
+/data/
+.env

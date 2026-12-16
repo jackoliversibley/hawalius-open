@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Travel memories</title>
+<meta name="claude:search" content="An interactive travel journal map. Pick a trip, then step through each stop in order on a timeline along the bottom while the map flies along the route; each stop opens a panel of the stories and memories from that place. Like a story map or trip scrapbook.">
+<!--styles-->
+</head>
+<body>
+<div id="map" aria-label="Map of the trip"></div>
+
+<header class="tm-top">
+  <div class="tm-head">
+    <h1 class="ui-headline"><button class="tm-pick" id="trip-pick" aria-haspopup="dialog" aria-expanded="false" aria-controls="picker" title="Your trips  T"><span id="trip-title">Travel memories</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></h1>
+    <p class="ui-footnote ui-secondary" id="trip-sub"></p>
+  </div>
+  <button class="ui-button ui-button--icon" id="guide-open" aria-label="New trip (N)" title="New trip  N">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+  <button class="ui-button ui-button--icon" id="globe-open" aria-label="All trips on a globe (G)" title="All trips on a globe  G">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>
+  </button>
+  <button class="ui-button ui-button--icon" id="search-open" aria-label="Search stories (⌘K)" title="Search stories  ⌘K">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+  </button>
+  <button class="ui-button tm-pill tm-pill-icon" id="edit-open" aria-label="Edit trip (E)" title="Edit trip  E" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span>Edit</span>
+  </button>
+</header>
+
+<div class="tm-picker" id="picker" role="dialog" aria-label="Your trips" hidden>
+  <input class="tm-picker-q" id="picker-q" placeholder="Search trips, places and stops" autocomplete="off" spellcheck="false" aria-label="Search trips, places and stops">
+  <div class="tm-picker-chips" id="picker-chips" role="group" aria-label="Show"></div>
+  <div class="tm-picker-list" id="picker-list" role="listbox" aria-label="Trips"></div>
+</div>
+
+<div class="tm-globe" id="globe" role="dialog" aria-label="All trips" hidden>
+  <canvas id="globe-canvas" aria-label="A globe with a pin for each trip"></canvas>
+  <div class="tm-globe-bar">
+    <span class="tm-globe-title"><span class="ui-headline">All trips</span><span class="ui-footnote ui-secondary" id="globe-count"></span></span>
+    <button class="tm-globe-toggle" id="globe-shade" aria-pressed="true">Countries visited</button>
+    <button class="ui-button ui-button--text" id="globe-edit">Edit countries</button>
+    <button class="tm-globe-toggle" id="globe-play" aria-pressed="false">Your travels by year</button>
+    <button class="ui-button ui-button--icon" id="globe-close" aria-label="Close (Esc)" title="Close  Esc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="tm-globe-tip" id="globe-tip" hidden></div>
+  <div class="tm-globe-time" id="globe-time" hidden>
+    <span class="tm-globe-year" id="globe-year" aria-live="polite"></span>
+    <span class="tm-globe-new" id="globe-new"></span>
+    <div class="tm-globe-scrub">
+      <button class="ui-button ui-button--icon" id="globe-pause" aria-label="Pause"></button>
+      <input type="range" id="globe-range" aria-label="Year">
+    </div>
+  </div>
+  <div class="tm-globe-sheet" id="globe-sheet" hidden>
+    <div class="tm-globe-sheet-head"><span class="ui-headline">Countries visited</span><button class="ui-button ui-button--text" id="globe-done">Done</button></div>
+    <p class="ui-footnote ui-secondary">Ticked from where your photos were taken. Tick any others you've been to, or untick one to leave it out. Add the year you first went to put it on your timeline.</p>
+    <input class="tm-picker-q" id="globe-q" placeholder="Find a country" autocomplete="off" spellcheck="false" aria-label="Find a country">
+    <div class="tm-globe-list" id="globe-list"></div>
+  </div>
+</div>
+
+<div class="tm-strip" id="strip" aria-label="Photos from this stop" hidden></div>
+<div class="tm-strip-ctl" id="strip-ctl" hidden>
+  <button class="tm-strip-btn" id="strip-side" aria-label="Move photos to the sidebar" title="Move photos to the sidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+  <button class="tm-strip-btn" id="strip-min" aria-label="Minimise photos" title="Minimise photos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+  <button class="tm-strip-btn tm-strip-pill" id="strip-max" aria-label="Show photos" title="Show photos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-9 8"/></svg><span id="strip-count"></span></button>
+</div>
+
+<div class="tm-lightbox" id="lightbox" role="dialog" aria-label="Photo" hidden>
+  <figure><img id="lb-img" alt=""><figcaption id="lb-cap"></figcaption><div class="tm-lb-tools" id="lb-tools" hidden></div></figure>
+  <button class="ui-button ui-button--icon tm-lb-close" id="lb-close" aria-label="Close (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <button class="ui-button ui-button--icon tm-lb-prev" id="lb-prev" aria-label="Previous photo (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+  <button class="ui-button ui-button--icon tm-lb-next" id="lb-next" aria-label="Next photo (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
+</div>
+
+<nav class="ui-segmented tm-mode" id="mode" aria-label="Map style">
+  <button data-mode="map" title="Map  S">Map</button>
+  <button data-mode="satellite" title="Satellite  S">Satellite</button>
+</nav>
+
+<aside class="tm-panel" id="panel" aria-live="polite">
+  <div class="tm-resize" id="panel-resize" role="separator" aria-orientation="vertical" aria-label="Resize the panel (arrow keys; double-click to reset)" tabindex="0"></div>
+  <button class="ui-button ui-button--icon tm-panel-hide" id="panel-hide" aria-label="Hide the panel" title="Hide the panel  ]"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m13 17 5-5-5-5M6 17l5-5-5-5"/></svg></button>
+  <button class="tm-grab" id="panel-toggle" aria-label="Show or hide details"><span class="ui-sheet-grabber"></span></button>
+  <div class="tm-panel-body" id="panel-body"></div>
+</aside>
+
+<button class="ui-button tm-panel-show" id="panel-show" aria-label="Show the panel" title="Show the panel  ]"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg><span>Details</span></button>
+
+<footer class="tm-timeline">
+  <button class="ui-button tm-nav-mode" id="nav-mode" aria-label="What next and back step through"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h6"/></svg><span>Stops</span></button>
+  <button class="ui-button ui-button--icon" id="prev" aria-label="Previous stop (←)" title="Previous stop  ←">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+  </button>
+  <ol class="tm-stops" id="stops" aria-label="Stops in order"></ol>
+  <button class="ui-button ui-button--icon" id="next" aria-label="Next stop (→)" title="Next stop  →">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+  </button>
+</footer>
+
+<div class="ui-scrim tm-search" id="search" hidden>
+  <div class="ui-command" role="dialog" aria-label="Search stories">
+    <input id="search-input" placeholder="Search places and stories" autocomplete="off" aria-label="Search places and stories">
+    <div class="ui-menu" id="search-results" role="listbox"></div>
+  </div>
+</div>
+
+<div class="tm-guide" id="guide" role="dialog" aria-label="New trip" hidden>
+  <div class="ui-sheet">
+    <div class="ui-sheet-grabber"></div>
+    <div class="ui-sheet-bar">
+      <button class="ui-button ui-button--text" id="guide-back">Cancel</button>
+      <span class="ui-headline">New trip</span>
+      <button class="ui-button ui-button--text tm-done" id="guide-next">Next</button>
+    </div>
+    <div class="ui-sheet-body" id="guide-body"></div>
+  </div>
+</div>
+
+<div class="tm-guide tm-editor" id="editor" role="dialog" aria-label="Edit trip" hidden>
+  <div class="ui-sheet">
+    <div class="ui-sheet-grabber"></div>
+    <div class="ui-sheet-bar">
+      <button class="ui-button ui-button--text" id="editor-cancel">Cancel</button>
+      <span class="ui-headline">Edit trip</span>
+      <span class="tm-bar-end">
+        <button class="ui-button tm-pill tm-map-toggle" id="editor-map" aria-pressed="true">Hide map</button>
+        <button class="ui-button ui-button--text tm-done" id="editor-save" title="Save and keep editing  ⌘S">Save</button>
+        <button class="ui-button ui-button--primary tm-pill-btn" id="editor-save-close" title="Save, then go back to the map">Save and close</button>
+      </span>
+    </div>
+    <div class="ui-sheet-body" id="editor-body"></div>
+  </div>
+</div>
+
+<!--scripts-->
+</body>
+</html>

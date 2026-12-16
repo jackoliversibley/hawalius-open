@@ -1,0 +1,17 @@
+/* Generated from tokens/central-ui.tokens.json by scripts/build-tokens.mjs. Do not edit. Central UI v0.1.0 */
+/* hawalius: import after central-ui.css. Sets the app's own accent; everything else is shared. */
+:root {
+  --ui-accent: #0F766E;
+  --ui-on-accent: #FFFFFF;
+  --ui-brand: #14B8A6;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ui-accent: #5EEAD4;
+    --ui-on-accent: #0B1626;
+  }
+}
+:root[data-theme="dark"] {
+  --ui-accent: #5EEAD4;
+  --ui-on-accent: #0B1626;
+}

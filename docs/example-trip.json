@@ -1,0 +1,141 @@
+{
+  "id": "japan-2019",
+  "title": "Japan",
+  "short": "Japan",
+  "year": 2019,
+  "subtitle": "Rail trip, 2019",
+  "intro": "One or two sentences about the trip.",
+  "overview": [
+    {
+      "id": "running-jokes",
+      "title": "Running jokes",
+      "kind": "list",
+      "items": [
+        "Running jokes or themes that lasted the whole trip"
+      ]
+    }
+  ],
+  "photoLocation": "50m",
+  "lines": {
+    "travelled": "#B4441C",
+    "ahead": "#8E8E93",
+    "style": "solid"
+  },
+  "start": {
+    "name": "London Heathrow",
+    "lat": 51.47,
+    "lng": -0.4543
+  },
+  "end": {
+    "name": "London Heathrow",
+    "lat": 51.47,
+    "lng": -0.4543,
+    "arrive": {
+      "by": "flight"
+    }
+  },
+  "sections": [
+    {
+      "id": "what-we-did",
+      "title": "What we did",
+      "kind": "prose"
+    },
+    {
+      "id": "funniest-story",
+      "title": "Funniest story",
+      "kind": "prose"
+    },
+    {
+      "id": "highlights",
+      "title": "Highlights",
+      "kind": "list"
+    }
+  ],
+  "stops": [
+    {
+      "id": "tokyo",
+      "name": "Tokyo",
+      "lat": 35.68,
+      "lng": 139.76,
+      "arrive": {
+        "by": "flight"
+      },
+      "date": "2019-04-02/2019-04-05",
+      "places": [
+        {
+          "id": "shibuya",
+          "name": "Shibuya crossing",
+          "lat": 35.6595,
+          "lng": 139.7005
+        },
+        {
+          "id": "kamakura",
+          "name": "Kamakura",
+          "lat": 35.319,
+          "lng": 139.55
+        }
+      ],
+      "sideTrips": [
+        {
+          "to": "kamakura",
+          "by": "train"
+        }
+      ],
+      "sections": {
+        "what-we-did": "Prose sections are paragraphs.\n\nA blank line starts a new one.",
+        "funniest-story": "One good story.",
+        "highlights": [
+          "A list item is just a line of text",
+          {
+            "text": "Or pin it to one of the stop's places",
+            "at": "shibuya"
+          }
+        ]
+      },
+      "photos": [
+        {
+          "src": "photos/tokyo.jpg",
+          "alt": "What the photo shows",
+          "caption": "Optional caption",
+          "at": "shibuya"
+        }
+      ]
+    },
+    {
+      "id": "kyoto",
+      "name": "Kyoto",
+      "lat": 35.01,
+      "lng": 135.77,
+      "arrive": {
+        "waypoints": [
+          {
+            "id": "lake-lunch",
+            "name": "Lunch by Lake Biwa",
+            "lat": 35.0,
+            "lng": 135.9,
+            "side": true
+          }
+        ],
+        "legs": [
+          {
+            "by": "train",
+            "via": [
+              [
+                35.17,
+                136.88
+              ]
+            ],
+            "to": [
+              34.985,
+              135.758
+            ]
+          },
+          {
+            "by": "bus"
+          }
+        ]
+      },
+      "pending": "Still to be written up"
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+/* The login code pages (worker/gate/). Loaded after dist/_gate/ui.css, which the build makes from central-ui/.
+   Hawalius's clay accent, the same as src/app.css, until the vendored central-ui/app.css carries it. */
+:root { --ui-accent: #B4441C; --ui-on-accent: #FFFFFF; --ui-brand: #B4441C; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ui-accent: #F2A07B; --ui-on-accent: #121316; --ui-brand: #F2A07B; } }
+:root[data-theme="dark"] { --ui-accent: #F2A07B; --ui-on-accent: #121316; --ui-brand: #F2A07B; }
+
+.hw-narrow { max-width: 440px; margin: 0 auto; padding: 14vh var(--ui-space-4) var(--ui-space-8); }
+.hw-narrow .ui-page-head { margin-bottom: var(--ui-space-6); }
+.hw-form { display: grid; gap: var(--ui-space-4); }
+.hw-form .ui-button--primary { width: 100%; }
+.hw-error { color: var(--ui-bad); font-size: var(--ui-type-footnote-size); }
+.hw-aside { margin-top: var(--ui-space-8); color: var(--ui-ink-2); font-size: var(--ui-type-footnote-size); text-align: center; }
+.hw-wordmark { display: flex; align-items: center; gap: var(--ui-space-2); color: var(--ui-ink); font-size: var(--ui-type-headline-size); font-weight: 600; letter-spacing: var(--ui-type-headline-tracking); margin-bottom: var(--ui-space-4); }
+.hw-wordmark img { display: block; }
+.hw-page { max-width: 640px; }
+.hw-field { display: grid; gap: var(--ui-space-1); padding: var(--ui-space-3) var(--ui-space-4); }
+.hw-field + .hw-field { border-top: 0.5px solid var(--ui-hairline); }
+.hw-field label, .hw-field-label { color: var(--ui-ink-2); font-size: var(--ui-type-footnote-size); }
+.hw-field .ui-input { background: var(--ui-canvas); }
+label.ui-row { cursor: pointer; }
+.ui-row input[type="checkbox"] { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--ui-accent); }
+.hw-code { font-family: var(--ui-font-mono); font-size: var(--ui-type-title-size); font-weight: 600; letter-spacing: 0; user-select: all; word-break: break-all; }
+.hw-reveal { padding: var(--ui-space-4); display: grid; gap: var(--ui-space-2); }
+.hw-actions { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); align-items: center; margin-top: var(--ui-space-4); }
+.hw-inline { display: inline; margin: 0; }
+.ui-navbar form { margin: 0; }
+.hw-flush { padding: 0; }
+.hw-flush-form { margin: 0; }
+.hw-mb { margin-bottom: var(--ui-space-4); }
+.hw-mb6 { margin-bottom: var(--ui-space-6); }
+.hw-mt { margin-top: var(--ui-space-2); }
+.hw-accent { color: var(--ui-accent); }
+.hw-bad { color: var(--ui-bad); }
+/* Danger zone: set apart at the foot of a person's page, with a red edge. */
+.hw-danger { margin-top: var(--ui-space-8, 48px); }
+.hw-danger-box { padding: var(--ui-space-4); border: 1px solid var(--ui-bad); }
+.hw-row-button { width: 100%; border: 0; background: none; text-align: left; }
+.hw-empty { padding: var(--ui-space-8) var(--ui-space-4); text-align: center; display: grid; gap: var(--ui-space-2); }
+/* Rows wrapped in <li>: the hairline between them, as base.css draws between bare rows */
+.ui-group > li { position: relative; }
+.ui-group > li + li::before { content: ""; position: absolute; top: 0; right: 0; left: var(--ui-space-4); border-top: 0.5px solid var(--ui-hairline); z-index: 1; }
+.ui-group > li + li > label.ui-row::before, .ui-group > li + li > a.ui-row::before { display: none; }
+/* Login page: the Admin tick box swaps the visible code field for a password field. No script (the CSP allows none):
+   the checkbox sits before both fields, and :checked ~ shows one and hides the other. The password field has no
+   show button. */
+.hw-admin-toggle { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.hw-user-field, .hw-admin-field { display: grid; gap: var(--ui-space-2); }
+.hw-admin-field { display: none; }
+.hw-admin-toggle:checked ~ .hw-user-field { display: none; }
+.hw-admin-toggle:checked ~ .hw-admin-field { display: grid; }
+.hw-admin-label { display: inline-flex; align-items: center; gap: var(--ui-space-2); min-height: 44px; color: var(--ui-ink-2); font-size: var(--ui-type-footnote-size); cursor: pointer; justify-self: start; }
+.hw-admin-label::before { content: ""; width: 20px; height: 20px; border-radius: var(--ui-radius-sm); border: 1.5px solid var(--ui-ink-3); background: var(--ui-surface); }
+.hw-admin-toggle:checked ~ .hw-admin-label::before { background: var(--ui-accent); border-color: var(--ui-accent); box-shadow: inset 0 0 0 3px var(--ui-surface); }
+.hw-admin-toggle:focus-visible ~ .hw-admin-label::before { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+#admin_code::-ms-reveal, #admin_code::-ms-clear { display: none; }
+/* None / View / Edit on each trip row: a segmented control made of radio buttons. */
+.hw-levels { flex: none; }
+.hw-levels label { position: relative; }
+.hw-levels input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.hw-levels label { min-height: 32px; padding: 0 var(--ui-space-3); display: grid; place-items: center; border-radius: calc(var(--ui-radius-md) - 2px); font-size: var(--ui-type-footnote-size); font-weight: 500; cursor: pointer; }
+.hw-levels label:has(input:checked) { background: var(--ui-surface); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.04); }
+.hw-levels label:has(input:focus-visible) { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
+/* /shared/...: a temporary page of photos (worker/share.js). */
+.hw-shared { max-width: 1100px; }
+.hw-gallery { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--ui-space-3); }
+.hw-gallery img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--ui-radius-md); background: var(--ui-surface); }
+.hw-gallery p { margin-top: var(--ui-space-1); }
+
+.hw-label { display: block; font-size: var(--ui-type-footnote-size); color: var(--ui-secondary, inherit); margin-bottom: var(--ui-space-1); }
+.hw-levels label[hidden] { display: none; }
+form + form { margin-top: var(--ui-space-6); }
+/* Sign-up and the Terms and Privacy pages. */
+.hw-agree { display: flex; gap: var(--ui-space-2); align-items: flex-start; margin: var(--ui-space-3) 0; font-size: var(--ui-type-footnote-size); line-height: 1.45; }
+.hw-agree input { margin-top: 3px; }
+.hw-legal { max-width: 720px; }
+.hw-legal h2 { margin: var(--ui-space-6) 0 var(--ui-space-2); }
+.hw-legal p, .hw-legal li { line-height: 1.6; margin: 0 0 var(--ui-space-3); }
+.hw-list { padding-left: 1.2em; }
+.hw-legal-links { margin-bottom: 0; }
+.hw-flag { color: var(--ui-bad); }
+.hw-pad { padding: var(--ui-space-4); }
+.hw-trip-filter { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); align-items: center; }
+.hw-trip-filter .ui-input { flex: 1 1 16rem; }
+.hw-trip-filter .ui-segmented label { position: relative; }
+.hw-trip-filter .ui-segmented input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }

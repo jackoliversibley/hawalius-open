@@ -1,0 +1,95 @@
+/* Generated from tokens/central-ui.tokens.json by scripts/build-tokens.mjs. Do not edit. Central UI v0.1.0 */
+:root {
+  color-scheme: light;
+  --ui-canvas: #F3F3F0;
+  --ui-surface: #FFFFFF;
+  --ui-fill: #E9E9E4;
+  --ui-ink: #16181D;
+  --ui-ink-2: #5E626B;
+  --ui-ink-3: #6B6F77;
+  --ui-hairline: #16181D1A;
+  --ui-accent: #16181D;
+  --ui-on-accent: #FFFFFF;
+  --ui-good: #1B7849;
+  --ui-warn: #9C5205;
+  --ui-bad: #B42A21;
+  --ui-info: #2563C9;
+  --ui-scrim: #0000004D;
+  --ui-font-sans: Geist, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --ui-font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ui-font-mark: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --ui-type-large-title-size: 34px;
+  --ui-type-large-title-weight: 700;
+  --ui-type-large-title-tracking: -0.85px;
+  --ui-type-large-title-leading: 1.1;
+  --ui-type-title-size: 22px;
+  --ui-type-title-weight: 700;
+  --ui-type-title-tracking: -0.33px;
+  --ui-type-title-leading: 1.2;
+  --ui-type-headline-size: 17px;
+  --ui-type-headline-weight: 600;
+  --ui-type-headline-tracking: -0.2px;
+  --ui-type-headline-leading: 1.3;
+  --ui-type-body-size: 17px;
+  --ui-type-body-weight: 400;
+  --ui-type-body-tracking: -0.2px;
+  --ui-type-body-leading: 1.4;
+  --ui-type-subhead-size: 15px;
+  --ui-type-subhead-weight: 400;
+  --ui-type-subhead-tracking: -0.1px;
+  --ui-type-subhead-leading: 1.4;
+  --ui-type-footnote-size: 13px;
+  --ui-type-footnote-weight: 400;
+  --ui-type-footnote-tracking: 0px;
+  --ui-type-footnote-leading: 1.35;
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-5: 20px;
+  --ui-space-6: 24px;
+  --ui-space-8: 32px;
+  --ui-space-11: 44px;
+  --ui-radius-sm: 6px;
+  --ui-radius-md: 10px;
+  --ui-radius-lg: 14px;
+  --ui-radius-xl: 22px;
+  --ui-motion-standard: 200ms cubic-bezier(0, 0, 0.2, 1);
+  --ui-motion-sheet: 320ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ui-canvas: #121316;
+    --ui-surface: #1B1D21;
+    --ui-fill: #25282D;
+    --ui-ink: #F2F2EF;
+    --ui-ink-2: #A2A5AD;
+    --ui-ink-3: #858991;
+    --ui-hairline: #FFFFFF17;
+    --ui-accent: #F2F2EF;
+    --ui-on-accent: #121316;
+    --ui-good: #4CC38A;
+    --ui-warn: #F0A04B;
+    --ui-bad: #FF6B5E;
+    --ui-info: #5B9BFF;
+    --ui-scrim: #0000008C;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ui-canvas: #121316;
+  --ui-surface: #1B1D21;
+  --ui-fill: #25282D;
+  --ui-ink: #F2F2EF;
+  --ui-ink-2: #A2A5AD;
+  --ui-ink-3: #858991;
+  --ui-hairline: #FFFFFF17;
+  --ui-accent: #F2F2EF;
+  --ui-on-accent: #121316;
+  --ui-good: #4CC38A;
+  --ui-warn: #F0A04B;
+  --ui-bad: #FF6B5E;
+  --ui-info: #5B9BFF;
+  --ui-scrim: #0000008C;
+}

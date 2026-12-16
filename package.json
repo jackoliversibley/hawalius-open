@@ -1,0 +1,42 @@
+{
+  "name": "hawalius",
+  "version": "0.1.0",
+  "description": "Relive your trips on a map: flights, ferries and drives animated between stops, with your photos and stories along the way. Self-host it on any server or on Cloudflare.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:single": "node scripts/build.mjs --single",
+    "basemap": "node scripts/basemap.mjs",
+    "photos": "node scripts/photos.mjs",
+    "dev": "node scripts/build.mjs && node --disable-warning=ExperimentalWarning server/node.mjs",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.mjs",
+    "build:preview": "node scripts/build.mjs --preview",
+    "imagery": "node scripts/imagery.mjs",
+    "upload": "node scripts/upload.mjs",
+    "routes": "node scripts/routes.mjs",
+    "deploy": "node scripts/build.mjs && wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply hawalius --remote",
+    "db:migrate:local": "wrangler d1 migrations apply hawalius --local",
+    "score": "node scripts/score.mjs",
+    "start": "node --disable-warning=ExperimentalWarning server/node.mjs",
+    "import": "node scripts/import-photos.mjs"
+  },
+  "devDependencies": {
+    "exifr": "^7.1.3",
+    "leaflet": "^1.9.4",
+    "mapshaper": "^0.6.121",
+    "sharp": "^0.34.5",
+    "wrangler": "^4.173.1"
+  },
+  "type": "module",
+  "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
+    "aws4fetch": "^1.0.20",
+    "d3-geo": "^3.1.2",
+    "fflate": "^0.8.4",
+    "pdf-lib": "^1.17.1"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "license": "AGPL-3.0-only"
+}

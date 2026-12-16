@@ -1,0 +1,10 @@
+# docker compose up -d, then open http://localhost:8787 (put it behind HTTPS before others use it: see README).
+services:
+  hawalius:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    env_file: .env
+    volumes:
+      - ./data:/data   # the database and, unless STORAGE=s3, every photo and trip: back this folder up

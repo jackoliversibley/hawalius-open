@@ -1,0 +1,34 @@
+// Hawalius on Cloudflare Workers: the login code gate (worker/gate/), the app from dist/, photos and trips in an R2
+// bucket, people and login codes in D1. See README, "Host it on Cloudflare". To host it anywhere else instead, you
+// don't need this file: see "Host it on your own server".
+{
+  "name": "hawalius",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  // Your own domain (optional): deploying creates its DNS record if the domain is on your Cloudflare account.
+  // "routes": [{ "pattern": "trips.example.com", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Every request reaches the Worker first, so nothing is served before the login code check.
+    "run_worker_first": true
+  },
+  // npx wrangler r2 bucket create hawalius-media   (add --jurisdiction eu to keep it in the EU, and below too)
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "hawalius-media" }],
+  // npx wrangler d1 create hawalius, paste its database_id here, then npm run db:migrate
+  "d1_databases": [{ "binding": "DB", "database_name": "hawalius", "database_id": "PASTE-YOUR-DATABASE-ID", "migrations_dir": "migrations" }],
+  // Daily clean-up: a deleted trip's photos after 3 days, old sign-in records (worker/cleanup.js).
+  "triggers": { "crons": ["17 3 * * *"] },
+  // Wrong login codes: 10 tries a minute from one network, before any code is checked.
+  "ratelimits": [{ "name": "LOGIN_LIMIT", "namespace_id": "1201", "simple": { "limit": 10, "period": 60 } }],
+  // Shown on the Terms and Privacy Policy pages (worker/gate/legal.js).
+  "vars": { "SITE_OPERATOR": "", "SITE_CONTACT": "", "SITE_LAW": "England and Wales", "SITE_HOSTING": "This site runs on Cloudflare." }
+  // Secrets (npx wrangler secret put NAME):
+  //   SESSION_SECRET   32+ random characters; signs the session cookie and keys the stored code hashes.
+  //                    Changing it signs everyone out and makes every login code stop working (make new ones).
+  //   ADMIN_CODE       12+ characters, your own admin login code. Change it any time.
+}

@@ -1,0 +1,144 @@
+{
+  "id": "highlands-2024",
+  "title": "Highlands and Islands",
+  "short": "Highlands",
+  "year": 2024,
+  "subtitle": "Campervan loop, May 2024 (a sample trip)",
+  "intro": "A sample trip that ships with the app, so there is something to step through before you add your own. Ten days in a hired campervan from Edinburgh, up through Glen Coe to Skye and round to Inverness, home on the train. The people and stories are made up; the places are real.",
+  "overview": [
+    {
+      "id": "running-jokes",
+      "title": "Running jokes",
+      "kind": "list",
+      "items": [
+        "Counting Highland cows (final score: 41)",
+        "The satnav's opinion of single-track roads",
+        "Who packed four umbrellas and no sun cream"
+      ]
+    }
+  ],
+  "photoLocation": "50m",
+  "lines": { "travelled": "#B4441C", "ahead": "#8E8E93", "style": "solid" },
+  "vehicles": { "campervan": { "design": "poptop", "colours": ["#F4F1E8", "#2F6B5A", "#2F6B5A"] } },
+  "sections": [
+    { "id": "what-we-did", "title": "What we did", "kind": "prose" },
+    { "id": "funniest-story", "title": "Funniest story", "kind": "prose" },
+    { "id": "highlights", "title": "Highlights", "kind": "list" }
+  ],
+  "start": { "name": "London King's Cross", "lat": 51.5308, "lng": -0.1238 },
+  "end": { "name": "London King's Cross", "lat": 51.5308, "lng": -0.1238, "arrive": { "by": "train" } },
+  "stops": [
+    {
+      "id": "edinburgh",
+      "name": "Edinburgh",
+      "lat": 55.9533,
+      "lng": -3.1883,
+      "date": "2024-05-10/2024-05-11",
+      "arrive": { "by": "train" },
+      "places": [
+        { "id": "castle", "name": "Edinburgh Castle", "lat": 55.9486, "lng": -3.1999 },
+        { "id": "arthurs-seat", "name": "Arthur's Seat", "lat": 55.9441, "lng": -3.1618 }
+      ],
+      "sections": {
+        "what-we-did": "Off the train into a grey Friday and straight up the Royal Mile. Picked up the van the next morning from a yard by the airport.\n\nThe evening walk up Arthur's Seat was the first real view of the trip.",
+        "funniest-story": "The van hire man showed us how to empty the toilet cassette with the calm of someone who has seen every possible mistake.",
+        "highlights": [
+          { "text": "Sunset from the top, wind trying to take our hats", "at": "arthurs-seat" },
+          { "text": "The one o'clock gun, which still made us jump", "at": "castle" }
+        ]
+      },
+      "photos": [
+        { "src": "photos/highlands-edinburgh.jpg", "alt": "A city skyline under a cloudy sky", "caption": "Old Town from the Mound", "at": "castle" }
+      ]
+    },
+    {
+      "id": "glencoe",
+      "name": "Glen Coe",
+      "lat": 56.6826,
+      "lng": -5.1023,
+      "date": "2024-05-12/2024-05-13",
+      "arrive": {
+        "by": "campervan",
+        "via": [[56.3398, -4.3266]],
+        "waypoints": [
+          { "id": "loch-lomond", "name": "Lunch at Loch Lomond", "lat": 56.0827, "lng": -4.6362, "side": true }
+        ]
+      },
+      "places": [
+        { "id": "three-sisters", "name": "The Three Sisters", "lat": 56.6603, "lng": -5.0397 },
+        { "id": "glenfinnan", "name": "Glenfinnan Viaduct", "lat": 56.8763, "lng": -5.4318 }
+      ],
+      "sideTrips": [{ "to": "glenfinnan", "by": "campervan" }],
+      "sections": {
+        "what-we-did": "Two nights at a campsite under the hills. One wet day of walking, one dry one, which counts as lucky.\n\nDrove out to Glenfinnan to watch the steam train cross the viaduct, along with two hundred other people.",
+        "funniest-story": "We waited forty minutes in the rain for the train, then all looked at our phones at the exact moment it came round the bend.",
+        "highlights": [
+          { "text": "The Three Sisters appearing out of the cloud", "at": "three-sisters" },
+          { "text": "Steam over the viaduct", "at": "glenfinnan" },
+          "Midges, briefly, and then the wind came back"
+        ]
+      },
+      "photos": [
+        { "src": "photos/highlands-glencoe.jpg", "alt": "Steep green hills in a glen", "caption": "Looking up the glen", "at": "three-sisters" }
+      ]
+    },
+    {
+      "id": "skye",
+      "name": "Isle of Skye",
+      "lat": 57.4129,
+      "lng": -6.1953,
+      "date": "2024-05-14/2024-05-16",
+      "arrive": {
+        "legs": [
+          { "by": "campervan", "to": [57.0045, -5.8297] },
+          { "by": "ferry", "via": [[57.0300, -5.8700]], "to": [57.0606, -5.8999] },
+          { "by": "campervan" }
+        ]
+      },
+      "places": [
+        { "id": "old-man", "name": "Old Man of Storr", "lat": 57.5071, "lng": -6.1749 },
+        { "id": "fairy-pools", "name": "Fairy Pools", "lat": 57.2516, "lng": -6.2560 },
+        { "id": "neist-point", "name": "Neist Point", "lat": 57.4236, "lng": -6.7880 }
+      ],
+      "sideTrips": [
+        { "to": "fairy-pools", "by": "campervan" },
+        { "to": "neist-point", "by": "campervan" }
+      ],
+      "sections": {
+        "what-we-did": "The ferry from Mallaig to Armadale, then three days based near Portree.\n\nEarly start for the Storr before the car park filled, an afternoon at the Fairy Pools, and the lighthouse at Neist Point for the last evening.",
+        "funniest-story": "A sheep sat in the middle of a single-track road and simply refused. We ate lunch while we waited. So did the sheep.",
+        "highlights": [
+          { "text": "The Storr at seven in the morning, with nobody else there", "at": "old-man" },
+          { "text": "Cold, very clear water", "at": "fairy-pools" },
+          { "text": "Watching for whales from the cliffs (none came)", "at": "neist-point" }
+        ]
+      },
+      "photos": [
+        { "src": "photos/highlands-skye.jpg", "alt": "Rock pinnacles above a loch", "caption": "The Storr", "at": "old-man" },
+        { "src": "photos/highlands-neist.jpg", "alt": "A lighthouse on a cliff at dusk", "caption": "Neist Point", "at": "neist-point" }
+      ]
+    },
+    {
+      "id": "inverness",
+      "name": "Inverness",
+      "lat": 57.4778,
+      "lng": -4.2247,
+      "date": "2024-05-17/2024-05-19",
+      "arrive": { "by": "campervan", "via": [[57.2737, -5.5128], [57.1435, -4.6816]] },
+      "places": [
+        { "id": "urquhart", "name": "Urquhart Castle", "lat": 57.3241, "lng": -4.4419 }
+      ],
+      "sections": {
+        "what-we-did": "Along Loch Ness, a stop at Urquhart Castle, and two nights in town before handing the van back.",
+        "funniest-story": "",
+        "highlights": [
+          { "text": "Ruins over the loch, no monster", "at": "urquhart" }
+        ]
+      },
+      "photos": [
+        { "src": "photos/highlands-loch.jpg", "alt": "A long loch between hills", "caption": "Loch Ness", "at": "urquhart" }
+      ],
+      "pending": "Still to write up the last evening"
+    }
+  ]
+}
