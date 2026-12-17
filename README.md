@@ -248,11 +248,12 @@ anywhere:
   library with [osxphotos](https://github.com/RhetTbull/osxphotos);
 - **an image model's judgement** of how good it looks, and **tags** for what's in it (lake, cable car, dog), from
   SigLIP 2;
-- **who is in it**: faces grouped into people, the same person on every trip, from InsightFace's buffalo_l (free for
-  non-commercial use only: check its licence before using it for a business).
+- **who is in it**: faces grouped into people, the same person on every trip, from OpenCV's
+  [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT) and
+  [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0), free for any use.
 
-The two models are [Immich](https://immich.app)'s machine-learning server, run locally in Docker; the script's first
-lines say how to start it. About 7 photos a second on an M-series Mac.
+SigLIP 2 runs in [Immich](https://immich.app)'s machine-learning server, locally in Docker; the faces run in the script
+itself. The script's first lines say how to set it up. About 7 photos a second on an M-series Mac.
 
 The script stores these "signals" apart from the trip, in the site's storage (Cloudflare R2, or your own server's
 folder or S3 store with `--server`) as `signals/<trip id>.json` with one face of each person
@@ -262,6 +263,19 @@ faces only go to the trip's admins, for **Edit trip > Best photos**, where they 
 measure counts, bonus points for the people who count (tick their faces) and for favourites, and whether documents and
 screenshots drop down. The best photos re-rank as they move the sliders. Deleting the trip deletes its signals.
 
+### People
+
+**Edit trip > Photos > People** (trip admins only) shows everyone found in the trip's photos, most photos first. Open
+someone to give them a name, look through their photos, tick any that aren't them and press **Not them**, or choose
+**Same person as** to merge them with someone else. To tag someone who was missed, tick their photos anywhere in Photos
+and pick them (or **New person**) under **Tag person**. **Add a person** makes someone to tag by hand, so a trip that
+never ran the Mac script can have people too. The lightbox lists who is in each photo.
+
+The fixes are kept apart from what the Mac found, in `signals/<trip id>/edits.json` ([`scripts/faces.mjs`](scripts/faces.mjs)),
+and laid on top of it each time, so running the script again keeps them. The script reads them back too: people merged
+on the site are merged in its memory, and names given on one trip show on every trip it covers. The best photos follow
+straight away (someone tagged by hand counts as a middling face). Like the faces, names only ever go to the trip's
+admins, never to viewers, shared links or exports.
 
 ## The map
 

@@ -17,7 +17,10 @@ The first public release.
 - **Similar and best photos:** every photo gets a quality score and a similarity fingerprint (no AI, nothing sent
   anywhere). Edit trip groups near-duplicates with an "Alike at least" slider and keeps the best of each. On a Mac,
   an optional script adds Apple Photos' ratings, favourites, an image model's judgement and who is in each photo,
-  and trip admins choose how much each counts towards the best photos.
+  and trip admins choose how much each counts towards the best photos. Faces use OpenCV's openly licensed YuNet and
+  SFace models.
+- **People:** name the people in a trip's photos, look through each person's photos, fix a wrong match, merge two
+  people and tag someone who was missed, by hand if you don't use the Mac script.
 - **Edit trips:** stops, places, side trips, stories by section, hero photos, vehicles and colours.
 - **People and privacy:** invite-only sign-in with login codes or email and password; Viewers, Collaborators and
   Trip admins per trip; viewers get photo locations only as precisely as the trip allows; site admins don't see

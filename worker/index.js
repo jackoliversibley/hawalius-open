@@ -172,13 +172,14 @@ export async function api(request, env, url, user, deps) {
     if (sig) applyBest(trip, trip.photos, sig);
     return exportResponse(request, env, trip, url);
   }
-  // A trip's best-photo signals and faces (worker/signals.js), for its admins: Edit trip > Best photos.
-  if (parts[0] === "trips" && ID.test(id || "") && parts[2] === "signals" && method === "GET") {
+  // A trip's best-photo signals and faces (worker/signals.js), and fixes to who is in which photo, for its admins:
+  // Edit trip > Best photos and Photos > People.
+  if (parts[0] === "trips" && ID.test(id || "") && parts[2] === "signals" && (method === "GET" || method === "PUT")) {
     const rec = await record(env, id);
     const owner = ownerOf(id, rec);
     if (!owner || !can(id, owner)) return json({ error: "No such trip" }, 404);
     if ((await tripRoles(env, user, deps))(id, owner) !== "admin") return json({ error: "Only the trip's admins can see who is in its photos" }, 403);
-    return signalsApi(env, id, parts.slice(3), json);
+    return signalsApi(env, id, parts.slice(3), json, request);
   }
   if (parts[0] === "trips" && ID.test(id || "")) {
     const old = await record(env, id);
