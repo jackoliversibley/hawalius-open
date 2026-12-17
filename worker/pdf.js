@@ -176,7 +176,7 @@ export async function photoBook(trip, photos, getPhoto, opts = {}) {
   };
   const tripHero = async () => {
     const all = [...trip.stops.flatMap(listOf), ...photos.filter((p) => !p.hidden && !p.stop)];
-    const wide = all.filter((p) => !p.w || p.w >= p.h).sort((a, b) => (b.score || 0) - (a.score || 0));
+    const wide = all.filter((p) => !p.w || p.w >= p.h).sort((a, b) => (b.best ?? b.score ?? 0) - (a.best ?? a.score ?? 0));
     const pick = all.find((p) => p.src === trip.hero) || wide[0] || all[0];
     return pick ? load(pick) : null;
   };

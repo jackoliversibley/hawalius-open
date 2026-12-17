@@ -39,7 +39,10 @@ export class S3Bucket {
     const bytes = await bytesOf(value);
     const m = opts.httpMetadata || {};
     const headers = { "content-type": m.contentType || "application/octet-stream", ...(m.cacheControl ? { "cache-control": m.cacheControl } : {}) };
+    // onlyIf.etagMatches: only if unchanged since it was read (If-Match: AWS S3, R2 and most others honour it).
+    if (opts.onlyIf?.etagMatches) headers["if-match"] = `"${String(opts.onlyIf.etagMatches).replace(/"/g, "")}"`;
     const res = await this.aws.fetch(this.url(key), { method: "PUT", body: bytes, headers });
+    if (res.status === 412) return null;
     if (!res.ok) throw new Error(`S3 put ${key}: ${res.status} ${await res.text()}`);
     return new R2Object(key, { size: bytes.byteLength, etag: (res.headers.get("etag") || "").replace(/"/g, ""), httpMetadata: m });
   }

@@ -55,11 +55,13 @@ A trip file, field by field:
 | `stops[].stories`, `memories` | Older trips without `sections`: lines of text, or `{ "text": "...", "at": "<place id>" }`, shown as Stories and Other memories |
 | `photos[].hidden`, `stops[].photos[].hidden` | Optional: `true` hides a photo. It stays in Edit trip for the trip's owner, admins and collaborators; viewers and shared links never get it, and the site refuses its file to them |
 | `photos[].rotate`, `stops[].photos[].rotate` | Optional: turn a photo that came out sideways, `90`, `180` or `270` degrees clockwise. Edit trip sets it with Rotate |
+| `photos[].score`, `quality`, `hash`, `tone` | Worked out, not written by hand ([`scripts/likeness.mjs`](scripts/likeness.mjs)): the photo's score (0 to 100, which picks the lead photo when there is no `hero`), its parts (`sharpness`, `exposure`, `contrast`, `colour`, 0 to 100), and two fingerprints for finding near-duplicates: `hash` (16 hex digits, the shape in light and dark) and `tone` (96 hex digits, a 4 by 4 grid of colours). See Similar photos |
 | `stops[].photos` | Hand-placed photos: `{ "src": "photos/x.jpg", "alt": "...", "caption": "...", "at": "<place id>" }` |
 | `stops[].pending` | A note that a stop is still to be written up |
 | `stops[].photoOrder` | Optional: the stop's photos in the order to show them, as a list of `src`. Set by dragging in Edit trip's Photos tab; without it, photos are grouped by place, then by date |
 | `stops[].hero`, `hero` | Optional: the photo (its `src`) to lead a stop or the trip. Without one, the best-scoring photo leads |
 | `photoLocation` | How precisely **viewers** see where photos were taken: `"exact"`, `"50m"` (the default) or `"none"`. The site stores locations exactly; the trip's owner, admins and collaborators see them exactly, and viewers get them rounded (`scripts/location.mjs`). Only the trip's admins can change it |
+| `bestOf` | Optional: what makes a photo the best, for picking the lead photo of the trip, each stop and each place when no `hero` is chosen. `{ "quality": 25, "apple": 40, "aesthetic": 35, "people": 15, "favourite": 20, "docs": true, "who": [] }`: the first three mix how good a photo looks (its own `score`, Apple Photos' score and an image model's), `people` and `favourite` are bonus points for someone who counts being in it (more the bigger their face) and for a Photos favourite, `docs` drops documents and screenshots, and `who` lists the people who count (empty: anyone who recurs). Only the trip's admins can change it, in Edit trip > Best photos. See [Best photos](#best-photos) |
 | `lines` | Optional: the route line colours and style, `{ "travelled": "#B4441C", "ahead": "#8E8E93", "style": "solid" | "dashed" | "dotted" }`. Flights, ferries and boats stay dotted |
 | `vehicles` | Optional: the vehicle drawn for each way of travelling, `{ "campervan": { "design": "poptop", "colours": ["#F4F1E8", "#B4441C", "#B4441C"] } }`. Designs and their colour zones are in `src/vehicles.js`; the first of each is the default |
 
@@ -153,6 +155,63 @@ Photos appear as a swipeable gallery in the stop's panel and as small pins on th
 git. Run `npm run upload -- --server` (your own server) or `npm run upload` (Cloudflare R2, after `npx wrangler login`
 once) to send new web copies there, and the originals in `photos/` to a private `originals/` folder as a backup. The site serves only the web copies; the
 originals, with their GPS, are never reachable from it. The photo lists in `trips/<trip id>.photos.json` stay in git.
+
+## Similar photos
+
+Each photo gets a score and two fingerprints (`score`, `quality`, `hash`, `tone` in the table above), worked out the
+same way everywhere from a small copy of it ([`scripts/likeness.mjs`](scripts/likeness.mjs)), with no AI and nothing
+random, so the same photos always give the same answer:
+
+- the **score** weighs sharpness (variance of the Laplacian), exposure, contrast, colour and shape, and pushes
+  screenshots and documents down;
+- the **hash** is a 64-bit difference hash and the **tone** a 4 by 4 grid of colours, each measured from the photo's
+  own average so a lighter or darker shot of the same view still matches.
+
+Photos at the same stop are grouped when they look nearly the same: **Bursts** (at most 10 hash bits apart, or 16 when
+taken within 2 minutes, with much the same colours) or **Same scene** (similar enough overall, within 30 minutes).
+Each group is sorted best first: a hero, then the score, then sharpness. Keeping the best one or two hides the others
+(`hidden`); nothing is deleted.
+
+- **Where they come from:** the New trip guide works them out from each thumbnail as it uploads; `npm run score` does
+  the trips in `trips/`; on the site a job every 5 minutes (a cron trigger on Cloudflare, a timer on your own server) fills in any photo without them, 400 at a time (a photo that already has a score keeps it, so the lead photos don't change)
+  ([`worker/likeness.js`](worker/likeness.js)), writing only those fields and only if nobody saved the trip meanwhile.
+- **In Edit trip:** Photos, then Similar shows the groups with the best of each marked. The **Alike at least**
+  slider (50% to 99%, 85% to start, remembered on the device) sets how alike every photo in a group must be to every
+  other, and the groups change as it moves. Each photo in the lightbox shows its score, its four parts and how alike it
+  is to its group's best. Keep best (or Keep 2) hides the
+  rest of a group; Keep the best of each does every group, with Undo. Photos still without a score are scored there
+  from their thumbnails.
+- **From Claude:** `similar_photos` lists the groups (`mode` near or scene, or `min_similarity` from 0.5 to 1 like the
+  slider) with their scores and what it would keep, `keep_best` hides the
+  rest (all groups or some, `dry_run` first if you like, `also_keep` to spare a favourite), and `score_photos` fills
+  in a trip's scores straight away.
+- Viewers get the score but not the fingerprints.
+
+## Best photos
+
+When nobody has chosen a `hero`, the best photo leads the trip, each stop and each place, and the best of a set of
+near-duplicates is the one kept. "Best" starts as each photo's quality `score` (sharp, well exposed, colourful; see
+Similar photos). On a Mac, `scripts/tag-photos.py` adds what that can't see, for free and without sending a photo
+anywhere:
+
+- **Apple Photos' rating** of each photo (composition, lighting, focus) and your **favourites**, read from the Photos
+  library with [osxphotos](https://github.com/RhetTbull/osxphotos);
+- **an image model's judgement** of how good it looks, and **tags** for what's in it (lake, cable car, dog), from
+  SigLIP 2;
+- **who is in it**: faces grouped into people, the same person on every trip, from InsightFace's buffalo_l (free for
+  non-commercial use only: check its licence before using it for a business).
+
+The two models are [Immich](https://immich.app)'s machine-learning server, run locally in Docker; the script's first
+lines say how to start it. About 7 photos a second on an M-series Mac.
+
+The script stores these "signals" apart from the trip, in the site's storage (Cloudflare R2, or your own server's
+folder or S3 store with `--server`) as `signals/<trip id>.json` with one face of each person
+under `signals/<trip id>/people/`. The face embeddings themselves stay on the Mac (`~/.hawalius-faces`), never in git.
+Each photo goes out with its `best` score, worked out from the signals each time the trip is read; the signals and
+faces only go to the trip's admins, for **Edit trip > Best photos**, where they set the trip's `bestOf`: how much each
+measure counts, bonus points for the people who count (tick their faces) and for favourites, and whether documents and
+screenshots drop down. The best photos re-rank as they move the sliders. Deleting the trip deletes its signals.
+
 
 ## The map
 
@@ -251,7 +310,7 @@ To change it or add a tool, see [docs/mcp.md](docs/mcp.md).
   replaced or deleted, or when `ADMIN_CODE` changes.
 - **Tools** ([`worker/mcp/tools.js`](worker/mcp/tools.js)): `list_trips`, `get_trip`, `list_photos`, `view_photos`,
   `tag_photos`, `update_stop`, `save_place`, `remove_place`, `save_side_trip`, `remove_side_trip`, `save_waypoint`,
-  `remove_waypoint`, `order_photos`, `share_photos`, `add_stop`,
+  `remove_waypoint`, `order_photos`, `share_photos`, `score_photos`, `similar_photos`, `keep_best`, `add_stop`,
   `move_stop`, `remove_stop`, `update_trip`, `create_trip` and `add_photo`. Every change is saved through
   `PUT /api/trips/<id>`, like the editor, so it is validated and its routes are worked out the same way. Pass the
   `version` from `get_trip` to avoid overwriting a change made in the app meanwhile.

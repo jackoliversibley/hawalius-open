@@ -415,3 +415,41 @@ test("view-only access, such as support access, can't read, view or share a trip
     assert.equal(r.isError, true, name);
   }
 });
+
+test("Claude finds bursts by their fingerprints and keeps the best, hiding the rest and deleting nothing", async () => {
+  const { call, MEDIA } = setup();
+  // A burst of three (one soft), and a different view, as JPEG thumbnails with no score yet.
+  const scene = (shift, soft, other) => {
+    const w = 160, h = 120, px = new Uint8Array(w * h * 3);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const X = x - shift, hill = h * (other ? 0.3 + 0.2 * Math.cos(X / 9) : 0.55 + 0.12 * Math.sin(X / 25)), i = (y * w + x) * 3;
+      const v = y > hill ? [40, other ? 60 : 120, (X * 7 + y * 13) % 60] : [90 + y, 140, other ? 120 : 220];
+      const stripe = !soft && y > hill && (X + y) % 6 < 2 ? 40 : soft ? 12 : 0;
+      px.set(v.map((c) => Math.min(255, c + stripe)), i);
+    }
+    return sharp(Buffer.from(px), { raw: { width: w, height: h, channels: 3 } }).jpeg().toBuffer();
+  };
+  const files = { "b1": await scene(0), "b2": await scene(2, true), "b3": await scene(3), "o1": await scene(0, false, true) };
+  const photos = Object.keys(files).map((k, n) => ({ src: `photos/burst-trip/${k}.jpg`, thumb: `photos/burst-trip/${k}-thumb.jpg`, stop: "beach", taken: `2024-06-01T10:00:0${n}` }));
+  for (const [k, b] of Object.entries(files)) MEDIA.m.set(`photos/burst-trip/${k}-thumb.jpg`, new Uint8Array(b));
+  MEDIA.m.set("trips/burst-trip.json", new TextEncoder().encode(JSON.stringify({ owner: "admin", saved: "2026-12-01T00:00:00.000Z", trip: { id: "burst-trip", title: "Burst trip", stops: [{ id: "beach", name: "Beach", lat: 50, lng: -4, hero: "photos/burst-trip/b3.jpg" }] }, photos })));
+  const { access_token } = await connect(call, ADMIN);
+  const sim = await tool(call, access_token, "similar_photos", { trip_id: "burst-trip" });
+  assert.equal(sim.isError, undefined, sim.content[0].text);
+  const out = sim.structuredContent;
+  assert.equal(out.total_groups, 1);
+  // The stop's hero is kept first; the soft one is last; the different view isn't in the group.
+  assert.deepEqual(out.groups[0].photos.map((p) => p.src.split("/").pop()), ["b3.jpg", "b1.jpg", "b2.jpg"]);
+  assert.deepEqual(out.groups[0].keep, ["photos/burst-trip/b3.jpg"]);
+  // The scores it worked out are kept on the site, without changing the trip's version.
+  const rec = () => JSON.parse(new TextDecoder().decode(MEDIA.m.get("trips/burst-trip.json")));
+  assert.ok(rec().photos.every((p) => /^[0-9a-f]{16}$/.test(p.hash) && typeof p.score === "number"));
+  assert.equal(rec().saved, "2026-12-01T00:00:00.000Z");
+  const dry = await tool(call, access_token, "keep_best", { trip_id: "burst-trip", keep: 2, dry_run: true });
+  assert.deepEqual(dry.structuredContent.would_hide, ["photos/burst-trip/b2.jpg"]);
+  assert.ok(!rec().photos.some((p) => p.hidden));
+  const kept = await tool(call, access_token, "keep_best", { trip_id: "burst-trip", also_keep: ["photos/burst-trip/b2.jpg"] });
+  assert.deepEqual(kept.structuredContent.hidden, ["photos/burst-trip/b1.jpg"]);
+  assert.deepEqual(rec().photos.filter((p) => p.hidden).map((p) => p.src), ["photos/burst-trip/b1.jpg"]);
+  assert.equal(rec().photos.length, 4, "nothing is deleted");
+});

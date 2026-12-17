@@ -18,12 +18,19 @@ import { viewerCopy } from "./mcp/jpeg.js";
 import { exportResponse } from "./export.js";
 import { cleanUp, deletedMark, markDeleted, unmarkDeleted } from "./cleanup.js";
 import { journalApi } from "./journal.js";
+import { backfill, FIELDS as LIKENESS } from "./likeness.js";
+import { readSignals, signalsApi } from "./signals.js";
+import { applyBest } from "../scripts/likeness.mjs";
 
 // A viewer never gets photo locations finer than the trip's setting; collaborators and admins get them exactly.
 function forViewer(t) {
   if (t.access !== "view") return t;
   const trip = structuredClone(t);
   trip.photos = placePhotos(trip, withoutHidden(trip, trip.photos || []));
+  // Viewers need the score (it picks the lead photos) but not the fingerprints for finding similar ones.
+  for (const p of [...trip.photos, ...(trip.stops || []).flatMap((s) => s.photos || [])]) for (const k of LIKENESS) if (k !== "score") delete p[k];
+  // Nor which people count towards the best photos (each photo's "best" score is all they need).
+  delete trip.bestOf;
   return trip;
 }
 
@@ -60,6 +67,12 @@ export async function record(env, id) {
   const o = await env.MEDIA.get(`trips/${id}.json`);
   return o ? o.json() : null;
 }
+
+// Photo files never change under the same name. A browser keeps its own copy for a while (never a shared cache, as
+// what's served depends on who asks): a day for the trip's own people and ten minutes for viewers, so hiding a photo or
+// changing the trip's location setting reaches viewers soon.
+const PHOTO_CACHE = "private, max-age=86400, stale-while-revalidate=604800";
+const VIEWER_CACHE = "private, max-age=600";
 
 // Road legs get real roads from Valhalla when the trip is saved, and train legs real railways from OpenStreetMap;
 // flights arc; the rest go straight. A leg or side
@@ -99,7 +112,7 @@ async function routes(env, trip, before) {
 export async function api(request, env, url, user, deps) {
   const parts = url.pathname.split("/").filter(Boolean).slice(1); // after "api"
   const method = request.method;
-  const SETTINGS = ["photoLocation"]; // trip fields only its admins may change
+  const SETTINGS = ["photoLocation", "bestOf"]; // trip fields only its admins may change
   if (parts[0] === "me" && !parts[1] && method === "GET") return json(user ? { user: user.id, name: user.name, admin: !!user.admin, shared: !!user.shared } : { user: null }, user ? 200 : 401);
   if (!user) return json({ error: "Enter your login code first" }, 401);
   // A shared code can be forwarded, so it only ever views: no saving, uploading or deleting.
@@ -132,14 +145,18 @@ export async function api(request, env, url, user, deps) {
   if (parts[0] === "trips" && parts.length === 1 && method === "GET") {
     const list = await env.MEDIA.list({ prefix: "trips/" });
     const recs = await Promise.all(list.objects.map((o) => env.MEDIA.get(o.key).then((x) => x?.json())));
-    const out = new Map([...built].map(([id, t]) => [id, { ...t, owner: "admin" }]));
+    const out = new Map([...built].map(([id, t]) => [id, { ...structuredClone(t), owner: "admin" }]));
     for (const r of recs) if (r?.trip?.id) out.set(r.trip.id, { ...r.trip, photos: r.photos, routes: r.routes, owner: ownerOf(r.trip.id, r) });
     const seen = [];
     const role = await tripRoles(env, user, deps);
     // manage: this person may choose who is on the trip (/trip/<id>/people) and change its settings.
     for (const t of out.values()) {
       const access = can(t.id, t.owner);
-      if (access) seen.push(forViewer({ ...t, access, manage: role(t.id, t.owner) === "admin" }));
+      if (!access) continue;
+      // Each photo's best-of score, from the signals a Mac worked out (worker/signals.js), for picking lead photos.
+      const sig = await readSignals(env, t.id);
+      if (sig) applyBest(t, t.photos, sig);
+      seen.push(forViewer({ ...t, access, manage: role(t.id, t.owner) === "admin" }));
     }
     return json(seen);
   }
@@ -150,8 +167,18 @@ export async function api(request, env, url, user, deps) {
     const owner = ownerOf(id, rec);
     if (!owner || !can(id, owner)) return json({ error: "No such trip" }, 404);
     if ((await tripRoles(env, user, deps))(id, owner) !== "admin") return json({ error: "Only the trip's admins can export it" }, 403);
-    const trip = rec ? { ...rec.trip, photos: rec.photos || [], routes: rec.routes || [] } : built.get(id);
+    const trip = rec ? { ...rec.trip, photos: rec.photos || [], routes: rec.routes || [] } : structuredClone(built.get(id));
+    const sig = await readSignals(env, id);
+    if (sig) applyBest(trip, trip.photos, sig);
     return exportResponse(request, env, trip, url);
+  }
+  // A trip's best-photo signals and faces (worker/signals.js), for its admins: Edit trip > Best photos.
+  if (parts[0] === "trips" && ID.test(id || "") && parts[2] === "signals" && method === "GET") {
+    const rec = await record(env, id);
+    const owner = ownerOf(id, rec);
+    if (!owner || !can(id, owner)) return json({ error: "No such trip" }, 404);
+    if ((await tripRoles(env, user, deps))(id, owner) !== "admin") return json({ error: "Only the trip's admins can see who is in its photos" }, 403);
+    return signalsApi(env, id, parts.slice(3), json);
   }
   if (parts[0] === "trips" && ID.test(id || "")) {
     const old = await record(env, id);
@@ -171,10 +198,12 @@ export async function api(request, env, url, user, deps) {
       const was = old?.trip || (built.has(id) ? built.get(id) : null);
       if (was && trip && SETTINGS.some((k) => JSON.stringify(trip[k] ?? null) !== JSON.stringify(was[k] ?? null))
         && (await tripRoles(env, user, deps))(id, owner) !== "admin") {
-        return json({ error: "Only the trip's admins can change how precisely viewers see photo locations" }, 403);
+        return json({ error: "Only the trip's admins can change its settings: how precisely viewers see photo locations, and what makes a photo the best" }, 403);
       }
       // Locations are stored exactly (to about 1 m); viewers get them rounded to the trip's setting when they read it.
       const photos = trip ? placePhotos(trip, body.photos || [], "exact") : [];
+      // The best-of score is worked out each time the trip is read (from its signals), never stored.
+      if (trip) for (const p of [...photos, ...(trip.stops || []).flatMap((s) => s.photos || [])]) if (p && typeof p === "object") delete p.best;
       if (!trip || trip.id !== id) return json({ error: "The trip's id must match the address" }, 400);
       const problems = validate({ ...trip, photos });
       if (problems.length) return json({ error: "The trip has problems", problems }, 400);
@@ -282,7 +311,7 @@ async function answer(request, env, deps = {}) {
         if (!whole) return env.ASSETS.fetch(request);
         const body = viewerCopy(new Uint8Array(await whole.arrayBuffer()), mode);
         if (!body) return new Response("Not found", { status: 404 });
-        const h = { "content-type": "image/jpeg", "cache-control": "private, no-cache", etag: `"${mode}-${whole.httpEtag.replace(/"/g, "")}"` };
+        const h = { "content-type": "image/jpeg", "cache-control": VIEWER_CACHE, etag: `"${mode}-${whole.httpEtag.replace(/"/g, "")}"` };
         if (request.headers.get("if-none-match") === h.etag) return new Response(null, { status: 304, headers: h });
         return new Response(request.method === "HEAD" ? null : body, { headers: h });
       }
@@ -291,8 +320,7 @@ async function answer(request, env, deps = {}) {
       const headers = new Headers();
       obj.writeHttpMetadata(headers);
       headers.set("etag", obj.httpEtag);
-      // Behind a login, and what's served depends on who asks: never in a shared cache, checked again each time.
-      headers.set("cache-control", "private, no-cache");
+      headers.set("cache-control", access === "view" ? VIEWER_CACHE : PHOTO_CACHE);
       if (!("body" in obj)) return new Response(null, { status: 304, headers });
       return new Response(request.method === "HEAD" ? null : obj.body, { headers });
     }
@@ -303,7 +331,10 @@ async function answer(request, env, deps = {}) {
     return out;
 }
 
+const FILL = "*/5 * * * *"; // as in wrangler.jsonc
+
 export default {
   fetch: (request, env) => handle(request, env),
-  scheduled: (event, env, ctx) => ctx.waitUntil(cleanUp(env)), // daily: see cleanup.js
+  // Daily: the clean-up (cleanup.js). Every 5 minutes: scores and fingerprints for photos that have none (likeness.js).
+  scheduled: (event, env, ctx) => ctx.waitUntil(event.cron === FILL ? backfill(env) : cleanUp(env)),
 };

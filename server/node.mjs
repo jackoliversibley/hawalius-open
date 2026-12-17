@@ -8,6 +8,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { handle } from "../worker/index.js";
 import { cleanUp } from "../worker/cleanup.js";
+import { backfill } from "../worker/likeness.js";
 import { SqliteD1 } from "./sqlite.mjs";
 import { FsBucket } from "./bucket-fs.mjs";
 import { S3Bucket } from "./bucket-s3.mjs";
@@ -102,6 +103,10 @@ export function serve(env = makeEnv(), port = +(E.PORT || 8787), host = E.HOST |
   const daily = () => cleanUp(env).then((d) => d.trips.length && console.log(`Clean-up: removed ${d.trips.join(", ")}`)).catch((e) => console.error("Clean-up failed", e));
   setTimeout(daily, 60_000);
   setInterval(daily, 864e5).unref();
+  // Every 5 minutes, scores and similarity fingerprints for photos that have none (worker/likeness.js), as the
+  // Worker's second cron does.
+  const fill = () => backfill(env).catch((e) => console.error("Photo scores failed", e));
+  setInterval(fill, 5 * 60_000).unref();
   return server;
 }
 

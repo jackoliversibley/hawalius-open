@@ -22,7 +22,7 @@
   // npx wrangler d1 create hawalius, paste its database_id here, then npm run db:migrate
   "d1_databases": [{ "binding": "DB", "database_name": "hawalius", "database_id": "PASTE-YOUR-DATABASE-ID", "migrations_dir": "migrations" }],
   // Daily clean-up: a deleted trip's photos after 3 days, old sign-in records (worker/cleanup.js).
-  "triggers": { "crons": ["17 3 * * *"] },
+  "triggers": { "crons": ["17 3 * * *", "*/5 * * * *"] },
   // Wrong login codes: 10 tries a minute from one network, before any code is checked.
   "ratelimits": [{ "name": "LOGIN_LIMIT", "namespace_id": "1201", "simple": { "limit": 10, "period": 60 } }],
   // Shown on the Terms and Privacy Policy pages (worker/gate/legal.js).

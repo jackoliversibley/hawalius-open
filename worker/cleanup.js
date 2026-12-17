@@ -5,6 +5,7 @@
 import { KEEP_SIGN_INS } from "./gate/store.js";
 import { D1OAuthStore } from "./oauth/store.js";
 import { deleteJournal } from "./journal.js";
+import { deleteSignals } from "./signals.js";
 
 export const KEEP_DELETED_DAYS = 3;
 const DAY = 864e5;
@@ -42,6 +43,7 @@ export async function cleanUp(env, now = Date.now()) {
       const photos = await keysUnder(env.MEDIA, `photos/${id}/`);
       for (let i = 0; i < photos.length; i += 1000) await env.MEDIA.delete(photos.slice(i, i + 1000));
       await deleteJournal(env, id); // its private journal goes with it
+      await deleteSignals(env, id, keysUnder); // and what a Mac worked out about its photos, faces included
       await env.MEDIA.delete(key);
       done.photos += photos.length;
       done.trips.push(id);

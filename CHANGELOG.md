@@ -10,10 +10,14 @@ The first public release.
 
 - **Trips on a map:** stops in the order they happened, with flights, ferries, trains and drives animated between
   them on real roads and rails. Step through by stop, by journey or photo by photo, with photos beside the map or
-  across the top. A space globe and a timeline of the countries you've visited.
+  across the top, sized by dragging their edge. A space globe and a timeline of the countries you've visited.
 - **Make a trip from your photos:** the New trip guide reads dates and locations from your photos (and Google
   Takeout's separate location files), suggests stops and how you travelled, and files each photo under the nearest
   stop by day. Works with exports from Apple Photos, Google Photos, Amazon Photos, OneDrive and phones.
+- **Similar and best photos:** every photo gets a quality score and a similarity fingerprint (no AI, nothing sent
+  anywhere). Edit trip groups near-duplicates with an "Alike at least" slider and keeps the best of each. On a Mac,
+  an optional script adds Apple Photos' ratings, favourites, an image model's judgement and who is in each photo,
+  and trip admins choose how much each counts towards the best photos.
 - **Edit trips:** stops, places, side trips, stories by section, hero photos, vehicles and colours.
 - **People and privacy:** invite-only sign-in with login codes or email and password; Viewers, Collaborators and
   Trip admins per trip; viewers get photo locations only as precisely as the trip allows; site admins don't see

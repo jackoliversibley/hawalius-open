@@ -381,7 +381,8 @@ function stopPhotos(s) {
   else { const rank = new Map(placesOf(s).map((q, n) => [q.id, n])); list.sort((a, b) => (rank.get(a.p.at) ?? 1e3) - (rank.get(b.p.at) ?? 1e3) || day(a).localeCompare(day(b)) || a.n - b.n); }
   return heroFirst(list.map((x) => x.p), s.hero);
 }
-// The chosen hero first, or else the best-scoring photo (scripts/score.mjs).
+// The chosen hero first, or else the best photo: by its best-of score when the site has one (Edit trip > Best
+// photos, scripts/likeness.mjs bestScore), else its quality score (scripts/score.mjs).
 function heroFirst(list, chosen) {
   const hero = list.find((p) => p.src === chosen) || best(list);
   return hero ? [hero, ...list.filter((p) => p !== hero)] : list;
@@ -419,13 +420,14 @@ function setFocus(id) {
 }
 // A photo a collaborator hid (photos[].hidden) shows only in Edit trip; viewers never get it from the site at all.
 const shown = (p) => !p.hidden;
-const best = (list) => list.reduce((a, p) => ((p.score ?? -1) > (a?.score ?? -1) ? p : a), null);
+const rankOf = (p) => p?.best ?? p?.score ?? -1;
+const best = (list) => list.reduce((a, p) => (rankOf(p) > rankOf(a) ? p : a), null);
 // The trip's hero: chosen, or the best-scoring photo of the whole trip.
 function heroOf(t) {
   const list = allPhotos(t);
   if (t.hero && list.some((p) => p.src === t.hero)) return t.hero;
   const p = best(list);
-  return p?.score != null ? p.src : null;
+  return rankOf(p) >= 0 ? p.src : null;
 }
 function allPhotos(t) { return [...t.stops.flatMap((s) => s.photos || []), ...(t.photos || [])].filter(shown); }
 // Before a photo arrives, its frame already has the photo's shape (w and h from npm run score) and shows a soft,
@@ -588,11 +590,10 @@ function renderStrip() {
   ctl.classList.toggle("min", photosAt === "min");
   ctl.classList.toggle("side", col);
   $("strip-count").textContent = stripList.length;
-  el.innerHTML = has && photosAt === "top" ? photosHTML() : "";
-  $("photocol").innerHTML = has && col ? photosHTML(true) : "";
-  stripMoved = false;
-  hereLayer.clearLayers();
-  layout();
+  const host = has && col ? $("photocol") : has && photosAt === "top" ? el : null;
+  for (const x of [el, $("photocol")]) if (x !== host && x.firstChild) { x.innerHTML = ""; x.dataset.key = ""; }
+  layout(); // first, so the line is on screen before it is scrolled
+  if (host) reel(host, col ? "y" : "x");
 }
 
 // ---------- Two layouts ----------
@@ -609,34 +610,103 @@ function curPhoto() {
   return stripList.find((p) => p.src === bigSrc) || stripList[0];
 }
 const photoWhen = (p) => p.taken ? (() => { const [y, m, d] = p.taken.slice(0, 10).split("-").map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; })() : "";
-function photosHTML(col) {
-  const order = nav === "stops" ? stripList : navList(), cur = curPhoto();
-  if (!cur) return "";
-  const k = order.indexOf(cur), rest = [...order.slice(k + 1), ...order.slice(0, Math.max(k, 0))], n = (p) => stripList.indexOf(p);
-  const s = trip.stops[idx], place = placesOf(s).find((q) => q.id === placeOf(cur, s));
-  const count = nav !== "stops" && pi >= 0 ? `${pi + 1} of ${order.length}` : `${order.length} ${order.length === 1 ? "photo" : "photos"}`;
-  const cap = [cur.caption || place?.name, count].filter(Boolean).join(" · ");
-  const turned = cur.rotate === 90 || cur.rotate === 270, ar = cur.w && cur.h ? (turned ? cur.h / cur.w : cur.w / cur.h).toFixed(4) : "";
-  const big = `<button class="tm-ph tm-big" data-n="${n(cur)}" aria-label="Open this photo full size"${ph(cur).replace(' style="', ` style="${ar ? `--ar:${ar};` : ""}`) || (ar ? ` style="--ar:${ar}"` : "")}><img src="${esc(cur.src)}" alt="${esc(cur.alt || cur.caption || "")}"><span class="tm-cap">${esc(cap)}</span></button>`;
-  const more = rest.length ? `<div class="tm-more${stepDir ? (stepDir > 0 ? " fwd" : " back") : ""}" aria-label="More photos">${rest.map((p, j) =>
-    `<button class="tm-ph" data-n="${n(p)}" data-pick aria-label="Show this photo"${ph(p, true)}><img src="${esc(p.thumb || p.src)}" alt="" loading="${j < 6 ? "eager" : "lazy"}"></button>`).join("")}</div>` : "";
+// One line of photos, in order: down the right (A) or across the top (B). The chosen photo is the big one, at the
+// start of the line, and the line scrolls: whichever photo you scroll to the start grows into the big one, and
+// clicking any photo brings it to the start. The line is built once per stop and mode; choosing a
+// photo only moves the "on" mark and swaps in the full-size file, so nothing reloads.
+const reelOrder = () => (nav === "stops" ? stripList : navList());
+let reelAuto = 0, reelTimer = 0;
+function reel(host, axis) {
+  const order = reelOrder(), cur = curPhoto();
+  const key = [trip.id, idx, nav, axis, order.length, order[0]?.src, order[order.length - 1]?.src].join("|");
+  if (host.dataset.key !== key) {
+    host.dataset.key = key;
+    host.dataset.axis = axis;
+    hereLayer.clearLayers();
+    stripHere = null;
+    const n = (p) => stripList.indexOf(p);
+    host.innerHTML = `<div class="tm-reel" data-axis="${axis}" aria-label="Photos from this stop">${order.map((p, k) => {
+      const turned = p.rotate === 90 || p.rotate === 270, ar = p.w && p.h ? (turned ? p.h / p.w : p.w / p.h).toFixed(4) : "";
+      const st = ph(p, true).replace(' style="', ` style="${ar ? `--ar:${ar};` : ""}`) || (ar ? ` style="--ar:${ar}"` : "");
+      return `<button class="tm-ph tm-ri" data-n="${n(p)}" data-k="${k}" aria-label="Show this photo"${st}><img src="${esc(p.thumb || p.src)}" alt="${esc(p.alt || p.caption || "")}" loading="${k < 8 ? "eager" : "lazy"}" decoding="async" draggable="false"><span class="tm-cap"></span><span class="tm-grip" aria-hidden="true"></span></button>`;
+    }).join("")}</div>`;
+  }
   stepDir = 0;
-  if (!col) return big + more;
-  return big + more;
+  reelSelect(host, order.indexOf(cur), true);
 }
+// Marks photo k of the line as the big one, keeps it where it was on screen while the others change size, and
+// (with bring) slides it to the start of the line.
+function reelSelect(host, k, bring) {
+  const box = host.querySelector(".tm-reel"), items = box ? box.children : [];
+  const b = items[k];
+  if (!b) return;
+  const y = host.dataset.axis === "y", edge = (el) => (y ? el.getBoundingClientRect().top : el.getBoundingClientRect().left);
+  const old = box.querySelector(".tm-ri.on");
+  if (old !== b) {
+    const before = edge(b);
+    if (old) { old.classList.remove("on"); old.removeAttribute("aria-current"); old.setAttribute("aria-label", "Show this photo"); }
+    b.classList.add("on");
+    b.setAttribute("aria-current", "true");
+    b.setAttribute("aria-label", "Open this photo full size");
+    box[y ? "scrollTop" : "scrollLeft"] += edge(b) - before;
+  }
+  const order = reelOrder(), p = order[k];
+  const s = trip.stops[idx], place = p && placesOf(s).find((q) => q.id === placeOf(p, s));
+  const count = nav !== "stops" && pi >= 0 ? `${pi + 1} of ${order.length}` : `${k + 1} of ${order.length}`;
+  b.querySelector(".tm-cap").textContent = [p?.caption || place?.name, count].filter(Boolean).join(" · ");
+  // The big one gets its full-size file once that has arrived; until then its thumbnail stands in.
+  const img = b.querySelector("img");
+  if (p && p.src !== p.thumb && !img.dataset.full) {
+    img.dataset.full = "1";
+    const full = new Image();
+    full.decoding = "async";
+    full.src = p.src;
+    (full.decode ? full.decode() : Promise.resolve()).then(() => { img.src = p.src; }, () => { img.src = p.src; });
+  }
+  warmPhotos(order, k);
+  if (bring) {
+    const start = y ? b.offsetTop - box.offsetTop : b.offsetLeft - box.offsetLeft;
+    reelAuto = Date.now();
+    box.scrollTo({ [y ? "top" : "left"]: Math.max(0, start), behavior: reduced() || box.dataset.ready !== "1" ? "auto" : "smooth" });
+    box.dataset.ready = "1";
+  }
+}
+// Choosing photo n (an index into the stop's photos), from a click or from scrolling the line.
 function pickPhoto(n) {
   const p = stripList[n];
   if (!p) return;
-  if (nav === "stops") { bigSrc = p.src; return renderStrip(); }
+  if (nav === "stops") {
+    bigSrc = p.src;
+    const host = $("photocol").dataset.key ? $("photocol") : $("strip");
+    reelSelect(host, reelOrder().indexOf(p), true);
+    return markHere(p);
+  }
   pi = navList().indexOf(p);
   showNav();
 }
-for (const el of [$("strip"), $("photocol")]) el.addEventListener("click", (e) => {
-  const b = e.target.closest("button");
-  if (!b) return;
-  if (b.matches(".tm-big")) return lightbox(stripList, +b.dataset.n);
-  if ("pick" in b.dataset) pickPhoto(+b.dataset.n);
-});
+for (const el of [$("strip"), $("photocol")]) {
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest(".tm-ri");
+    if (!b || e.target.closest(".tm-grip") || Date.now() - sizedAt < 300) return;
+    if (b.classList.contains("on")) return lightbox(stripList, +b.dataset.n);
+    pickPhoto(+b.dataset.n);
+  });
+  // Scrolling the line: when it settles, the photo now at the start becomes the big one.
+  el.addEventListener("scroll", () => {
+    clearTimeout(reelTimer);
+    reelTimer = setTimeout(() => {
+      if (Date.now() - reelAuto < 700) return; // our own slide, not the person's
+      const box = el.querySelector(".tm-reel");
+      if (!box) return;
+      const y = el.dataset.axis === "y", r = box.getBoundingClientRect(), at = y ? r.top : r.left;
+      // The first photo whose middle is past the start of the line; it settles at the start, big.
+      const b = [...box.children].find((x) => { const q = x.getBoundingClientRect(); return (y ? q.top + q.height / 2 : q.left + q.width / 2) > at; });
+      if (!b) return;
+      if (!b.classList.contains("on")) pickPhoto(+b.dataset.n);
+      else reelSelect(el, +b.dataset.k, true);
+    }, 140);
+  }, { passive: true, capture: true });
+}
 
 // The place card: where you are, and the start of its story. In Journey and Photos it follows the photo's place.
 function cardHTML() {
@@ -722,31 +792,66 @@ document.addEventListener("load", (ev) => {
   if (img.tagName !== "IMG") return;
   img.classList.add("ld");
   // A photo without a known shape takes its own once it has arrived.
-  const f = img.closest(".tm-big");
+  const f = img.closest(".tm-ri");
   if (f && !f.style.getPropertyValue("--ar") && img.naturalWidth) f.style.setProperty("--ar", (img.naturalWidth / img.naturalHeight).toFixed(4));
-  if (f && !f.style.aspectRatio && img.naturalWidth) f.style.aspectRatio = `${img.naturalWidth}/${img.naturalHeight}`;
 }, true);
 document.addEventListener("error", (ev) => { if (ev.target.tagName === "IMG") ev.target.classList.add("ld", "broken"); }, true);
 
-// Scrolling along the strip, the map follows the photos: a ring marks where the first one in view was
-// taken, and its place's label opens. The map only pans when that spot is off screen, and never changes stop or zoom.
-let stripMoved = false, stripTimer = 0, stripHere = null;
-for (const ev of ["wheel", "pointerdown", "touchstart", "keydown"]) $("strip").addEventListener(ev, () => { stripMoved = true; }, { passive: true });
-$("strip").addEventListener("scroll", () => {
-  if (!stripMoved) return;
-  clearTimeout(stripTimer);
-  stripTimer = setTimeout(followStrip, 180);
-}, { passive: true, capture: true });
-function followStrip() {
-  const el = $("strip").querySelector(".tm-more");
-  if (!el) return;
-  const left = el.getBoundingClientRect().left;
-  const b = [...el.querySelectorAll("button")].find((x) => x.getBoundingClientRect().right > left + 40);
-  const p = b && stripList[+b.dataset.n];
+// Sizes of the photos, set by dragging their inner edges and remembered on this device: the width of the big photo
+// down the right (photo-w), the height of the small ones there (photo-sm), the height of the strip across the top
+// (strip-h) and the small ones' share of it (strip-sm).
+const SIZES = { "photo-w": [320, () => Math.round(innerWidth * 0.62)], "photo-sm": [90, () => 420], "strip-h": [140, () => Math.round(innerHeight * 0.7)], "strip-sm": [25, () => 95] };
+let sizedAt = 0;
+function setSize(k, v, save) {
+  const [lo, hi] = SIZES[k], n = Math.round(Math.max(lo, Math.min(hi(), v)));
+  document.documentElement.style.setProperty("--" + k, n + (k === "strip-sm" ? "%" : "px"));
+  if (save) try { localStorage.setItem("tm-size-" + k, n); } catch {}
+}
+for (const k of Object.keys(SIZES)) { let v = null; try { v = localStorage.getItem("tm-size-" + k); } catch {} if (v) setSize(k, +v); }
+for (const host of [$("strip"), $("photocol")]) host.addEventListener("pointerdown", (e) => {
+  const g = e.target.closest(".tm-grip");
+  if (!g || e.button) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const b = g.closest(".tm-ri"), big = b.classList.contains("on"), y = host === $("photocol"), r = b.getBoundingClientRect();
+  const ar = r.width / r.height, box = host.getBoundingClientRect();
+  const k = y ? (big ? "photo-w" : "photo-sm") : big ? "strip-h" : "strip-sm";
+  const val = (ev) => (y ? (big ? r.right - ev.clientX : (r.right - ev.clientX) / ar) : big ? ev.clientY - box.top : ((ev.clientY - r.top) / box.height) * 100);
+  document.documentElement.classList.add("tm-sizing");
+  g.setPointerCapture(e.pointerId);
+  const move = (ev) => setSize(k, val(ev));
+  const up = (ev) => {
+    g.removeEventListener("pointermove", move);
+    g.removeEventListener("pointerup", up);
+    g.removeEventListener("pointercancel", up);
+    document.documentElement.classList.remove("tm-sizing");
+    setSize(k, val(ev), true);
+    sizedAt = Date.now();
+    const on = host.querySelector(".tm-ri.on");
+    if (on) reelSelect(host, +on.dataset.k, true);
+    frame();
+  };
+  g.addEventListener("pointermove", move);
+  g.addEventListener("pointerup", up);
+  g.addEventListener("pointercancel", up);
+});
+// Double-click an edge to go back to the usual size.
+for (const host of [$("strip"), $("photocol")]) host.addEventListener("dblclick", (e) => {
+  const g = e.target.closest(".tm-grip");
+  if (!g) return;
+  const big = g.closest(".tm-ri").classList.contains("on"), k = host === $("photocol") ? (big ? "photo-w" : "photo-sm") : big ? "strip-h" : "strip-sm";
+  document.documentElement.style.removeProperty("--" + k);
+  try { localStorage.removeItem("tm-size-" + k); } catch {}
+  sizedAt = Date.now();
+  frame();
+});
+
+// The map follows the big photo: a ring marks where it was taken, and its place's label opens. The map
+// only pans when that spot is off screen, and never changes stop or zoom.
+let stripHere = null;
+function markHere(p) {
   if (!p || p === stripHere || idx < 0) return;
   stripHere = p;
-  el.querySelectorAll("button.here").forEach((x) => x.classList.remove("here"));
-  b.classList.add("here");
   const s = trip.stops[idx], place = placesOf(s).find((x) => x.id === placeOf(p, s));
   const at = p.lat != null ? [p.lat, p.lng] : place && [place.lat, place.lng];
   hereLayer.clearLayers();
@@ -780,7 +885,6 @@ function lightbox(list, n, tools = lb.list === list ? lb.tools : null) {
   if ($("lb-img").complete && $("lb-img").naturalWidth) $("lb-img").classList.add("ld");
   warmPhotos(list, lb.n);
   $("lightbox").hidden = false;
-  $("strip").querySelectorAll("button")[lb.n]?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "nearest", inline: "center" });
 }
 const closeLightbox = () => { $("lightbox").hidden = true; $("lb-img").removeAttribute("src"); };
 $("lb-close").addEventListener("click", closeLightbox);

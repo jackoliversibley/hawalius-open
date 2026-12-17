@@ -13,3 +13,4 @@ dist-preview/
 # Your own server's database and photos (npm start, Docker), and its settings
 /data/
 .env
+__pycache__/

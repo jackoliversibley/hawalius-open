@@ -55,6 +55,18 @@ test("the folder bucket stores, lists, answers 304s and never leaves its folder"
   rmSync(dir, { recursive: true });
 });
 
+test("the folder bucket writes only if unchanged when asked, as R2 does", async () => {
+  const b = new FsBucket(mkdtempSync(join(tmpdir(), "hw-etag-")));
+  const first = await b.put("trips/t.json", "one");
+  assert.equal(await b.put("trips/t.json", "two", { onlyIf: { etagMatches: "nope" } }), null);
+  assert.equal(await (await b.get("trips/t.json")).text(), "one");
+  assert.ok(await b.put("trips/t.json", "two", { onlyIf: { etagMatches: first.etag } }));
+  assert.equal(await (await b.get("trips/t.json")).text(), "two");
+  // Two writers that read the same version: only the first gets through.
+  const both = await Promise.all([b.put("trips/t.json", "a", { onlyIf: { etagMatches: (await b.head("trips/t.json")).etag } }), b.put("trips/t.json", "b", { onlyIf: { etagMatches: (await b.head("trips/t.json")).etag } })]);
+  assert.equal(both.filter(Boolean).length, 1);
+});
+
 test("the S3 bucket reads S3's list answers", async () => {
   const b = new S3Bucket({ bucket: "trips", endpoint: "https://s3.example.com", accessKeyId: "k", secretAccessKey: "s" });
   const seen = [];

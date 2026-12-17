@@ -5,6 +5,8 @@ import { prepare } from "./jpeg.js";
 import { PHOTO_LOCATION, placePhoto, photoLocationOf } from "../../scripts/location.mjs";
 import { tripRoles } from "../gate/access.js";
 import { stopDays, daysText, nearestStop, stopByTime } from "../../scripts/filing.mjs";
+import { groups as similarGroups, keepBest, similarity, hasFingerprint, MODES } from "../../scripts/likeness.mjs";
+import { fillPhotos, storeFingerprints } from "../likeness.js";
 
 const ID = /^[a-z0-9-]{1,80}$/;
 const BY = ["flight", "campervan", "car", "road", "bus", "train", "ferry", "boat", "walk", "other"];
@@ -124,10 +126,30 @@ function allPhotos(t) {
 const photosAt = (t) => (s) => allPhotos(t).filter((x) => x.stop === s.id && !x.p.hidden).map((x) => x.p);
 const daysOf = (t) => stopDays(t.trip.stops, photosAt(t));
 const findPhoto = (t, src) => allPhotos(t).find((x) => x.p.src === src) || fail(`No photo "${src}" in this trip. list_photos shows them.`);
+// Every photo that leads something: the trip, a stop, a place or a waypoint.
+const heroesOf = (trip) => new Set([trip.hero, ...trip.stops.flatMap((s) => [s.hero, ...spotsOf(s).map((q) => q.hero)])].filter(Boolean));
+// Fills in the score and similarity fingerprint (scripts/likeness.mjs) of photos that have none, up to max, from
+// their thumbnails, and keeps them on the site for a saved trip. Returns how many are still to do.
+async function fingerprints(c, t, max = 300) {
+  const { done, left, failed } = await fillPhotos(allPhotos(t).map((x) => x.p), (key) => c.photoBytes(key), max);
+  if (done.size && t.stored) await storeFingerprints(c.env, t.trip.id, done);
+  return { done: done.size, left, failed };
+}
+const MODE = {
+  mode: { type: "string", enum: Object.keys(MODES), default: "near", description: "near: bursts and the same shot taken twice (default). scene: the same scene from a slightly different angle or moment, so bigger groups" },
+  min_similarity: { type: "number", minimum: 0.5, maximum: 1, description: "Instead of mode: group photos where every one is at least this similar to every other (0.5 to 1, as the similarity each photo shows). About 0.85 is a burst; the Similar slider in Edit trip uses the same scale as a percentage" },
+};
+// The trip's groups of similar photos that show (or, with hidden, hidden ones too), at one stop or all.
+function similarOf(t, a) {
+  const heroes = heroesOf(t.trip);
+  if (a.stop_id) stopOf(t.trip, a.stop_id);
+  const items = allPhotos(t).filter((x) => (!a.stop_id || x.stop === a.stop_id) && (a.hidden || x.p.hidden !== true)).map((x) => ({ ...x, hero: heroes.has(x.p.src) }));
+  return similarGroups(items, typeof a.min_similarity === "number" ? a.min_similarity : a.mode || "near");
+}
 const photoOut = (origin, x, heroes) => ({
   src: x.p.src, stop: x.stop, place: x.p.at || null, taken: x.p.taken || null, caption: x.p.caption || null, alt: x.p.alt || null,
   location: x.p.lat != null ? [x.p.lat, x.p.lng] : null, rotate: x.p.rotate || undefined, hidden: x.p.hidden === true || undefined,
-  score: x.p.score ?? null, hero: heroes.has(x.p.src) || undefined, url: `${origin}/${x.p.src}`,
+  score: x.p.score ?? null, quality: x.p.quality || undefined, hero: heroes.has(x.p.src) || undefined, url: `${origin}/${x.p.src}`,
 });
 
 // Unpins every photo and line of a stop from a place or waypoint that is going away.
@@ -227,7 +249,7 @@ export const TOOLS = [
     annotations: read,
     async run(c, a) {
       const t = await c.load(a.trip_id);
-      const heroes = new Set([t.trip.hero, ...t.trip.stops.map((s) => s.hero)].filter(Boolean));
+      const heroes = heroesOf(t.trip);
       let list = allPhotos(t);
       if (a.stop_id) list = list.filter((x) => x.stop === a.stop_id);
       if (a.unfiled) list = list.filter((x) => !x.stop);
@@ -356,6 +378,94 @@ export const TOOLS = [
       }
       const version = await c.save(t, a.version);
       return { ok: true, changed: (a.changes || []).length, version };
+    },
+  },
+  {
+    name: "score_photos",
+    title: "Score photos",
+    description: "Works out each photo's quality score (sharpness, exposure, contrast, colour; 0 to 100) and a similarity fingerprint, for photos that don't have them yet, and keeps them on the site. The same measurements every time, no AI. New photos usually have them already and the site fills in the rest every 5 minutes, so you rarely need this; similar_photos and keep_best call it themselves. Up to 300 photos a call: call again while left is more than 0.",
+    inputSchema: { type: "object", properties: { ...TRIP_ID }, required: ["trip_id"] },
+    annotations: write,
+    async run(c, a) {
+      const t = await c.load(a.trip_id, "edit");
+      const out = await fingerprints(c, t);
+      const all = allPhotos(t);
+      return { ...out, scored: all.filter((x) => hasFingerprint(x.p)).length, photos: all.length, kept: t.stored };
+    },
+  },
+  {
+    name: "similar_photos",
+    title: "Find similar photos",
+    description: "Groups a trip's near-duplicate photos (bursts, the same shot twice, or with mode scene the same scene from another angle), stop by stop, using each photo's similarity fingerprint and quality score, so picks are repeatable. Each group lists its photos best first (a hero always first, then by score, then sharpness) with keep and hide: the best `keep` (default 1) and the rest. Look at a group with view_photos if the pick matters, then hide with keep_best (all groups, or some) or tag_photos. Hidden photos are left out unless hidden is true. Nothing is deleted.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...TRIP_ID, ...MODE,
+        stop_id: { type: "string", description: "Only this stop" },
+        keep: { type: "integer", minimum: 1, maximum: 10, default: 1, description: "How many of each group to suggest keeping" },
+        hidden: { type: "boolean", description: "Include hidden photos too" },
+        offset: { type: "integer", minimum: 0, default: 0 },
+        limit: { type: "integer", minimum: 1, maximum: 100, default: 30, description: "Groups to return" },
+      },
+      required: ["trip_id"],
+    },
+    annotations: write, // it keeps the scores it works out
+    async run(c, a) {
+      const t = await c.load(a.trip_id);
+      const filled = await fingerprints(c, t);
+      const gs = similarOf(t, a);
+      const offset = a.offset || 0, limit = Math.min(a.limit || 30, 100), keep = a.keep || 1;
+      const out = gs.slice(offset, offset + limit).map((g, i) => {
+        const pick = keepBest(g, keep), best = g[0];
+        return {
+          group: offset + i + 1, stop: g[0].stop,
+          keep: pick.keep.map((x) => x.p.src), hide: pick.hide.map((x) => x.p.src),
+          photos: g.map((x) => ({ src: x.p.src, taken: x.p.taken || null, score: x.p.score ?? null, quality: x.p.quality || null, hero: x.hero || undefined, hidden: x.p.hidden === true || undefined, caption: x.p.caption || undefined, similarity: x === best ? 1 : similarity(x.p, best.p) })),
+        };
+      });
+      return {
+        mode: typeof a.min_similarity === "number" ? `min_similarity ${a.min_similarity}` : a.mode || "near", total_groups: gs.length, offset, photos_in_groups: gs.reduce((n, g) => n + g.length, 0),
+        would_hide: gs.reduce((n, g) => n + keepBest(g, keep).hide.length, 0), groups: out,
+        ...(filled.left || filled.failed ? { not_scored_yet: filled.left + filled.failed, note: filled.left ? "Some photos aren't scored yet, so they aren't grouped. Call again to score more." : "Some photos couldn't be read, so they aren't grouped." } : {}),
+      };
+    },
+  },
+  {
+    name: "keep_best",
+    title: "Keep the best of similar photos",
+    description: "Hides all but the best photos of each group of similar photos (from similar_photos with the same mode or min_similarity, and stop), so viewers see the best one or two of each burst. Heroes are always kept. Hidden photos stay in the trip and can be shown again with tag_photos; nothing is deleted. Choose groups by number to do only some, list srcs in keep to save photos you prefer from being hidden, and use dry_run to see what would change first. Tell the person how many were hidden.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...TRIP_ID, ...VERSION, ...MODE,
+        stop_id: { type: "string", description: "Only this stop's groups" },
+        keep: { type: "integer", minimum: 1, maximum: 10, default: 1, description: "How many of each group to keep" },
+        groups: { type: "array", items: { type: "integer", minimum: 1 }, description: "Only these groups (numbers from similar_photos with the same mode or min_similarity, and stop_id)" },
+        also_keep: { type: "array", items: { type: "string" }, description: "Photo srcs never to hide, on top of the best ones" },
+        dry_run: { type: "boolean", description: "Only say what would be hidden" },
+      },
+      required: ["trip_id"],
+    },
+    annotations: write,
+    async run(c, a) {
+      const t = await c.load(a.trip_id, "edit");
+      await fingerprints(c, t);
+      const gs = similarOf(t, { ...a, hidden: false });
+      const only = a.groups?.length ? new Set(a.groups) : null;
+      if (only) for (const n of only) if (n > gs.length) fail(`There are only ${gs.length} groups. Run similar_photos again: the groups change when photos are hidden.`);
+      const spare = new Set(a.also_keep || []);
+      for (const src of spare) findPhoto(t, src);
+      const hide = [], kept = [];
+      gs.forEach((g, i) => {
+        if (only && !only.has(i + 1)) return;
+        const pick = keepBest(g, a.keep || 1);
+        kept.push(...pick.keep.map((x) => x.p.src));
+        for (const x of pick.hide) if (spare.has(x.p.src)) kept.push(x.p.src); else hide.push(x);
+      });
+      if (a.dry_run || !hide.length) return { ok: true, dry_run: !!a.dry_run, groups: only ? only.size : gs.length, would_hide: hide.map((x) => x.p.src), keeping: kept };
+      for (const x of hide) x.p.hidden = true;
+      const version = await c.save(t, a.version);
+      return { ok: true, hidden: hide.map((x) => x.p.src), keeping: kept, groups: only ? only.size : gs.length, version, undo: "tag_photos with hidden false shows any of them again" };
     },
   },
   {

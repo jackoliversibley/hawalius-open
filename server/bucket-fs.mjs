@@ -28,9 +28,25 @@ export class FsBucket {
     if (inm && inm.replace(/"/g, "") === h.etag) return h; // no body: the caller answers 304
     return h.withBody(await readFile(this.path(key)));
   }
-  async put(key, value, opts = {}) {
+  // onlyIf.etagMatches writes only if the file is unchanged since it was read, as R2 does (worker/likeness.js uses it
+  // so a save made meanwhile is never overwritten). Writes to one key take turns, so the check and the write can't
+  // be split by another write.
+  put(key, value, opts = {}) {
+    const turn = (this.turns ||= new Map()).get(key) || Promise.resolve();
+    const run = turn.then(() => this.putNow(key, value, opts));
+    const done = run.catch(() => {});
+    this.turns.set(key, done);
+    done.then(() => { if (this.turns.get(key) === done) this.turns.delete(key); });
+    return run;
+  }
+  async putNow(key, value, opts) {
     const p = this.path(key);
     const bytes = await bytesOf(value);
+    const want = opts.onlyIf?.etagMatches;
+    if (want) {
+      const meta = JSON.parse(await readFile(p + ".meta.json", "utf8").catch(() => "{}"));
+      if (meta.etag !== String(want).replace(/"/g, "")) return null;
+    }
     await mkdir(dirname(p), { recursive: true });
     await writeFile(p, bytes);
     const etag = createHash("md5").update(bytes).digest("hex");

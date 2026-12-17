@@ -36,9 +36,15 @@ const leafletCss = "node_modules/leaflet/dist/leaflet.css", leafletJs = "node_mo
 // The new trip guide reads photo metadata (exifr) and writes a zip (fflate) in the browser.
 // An ES module as a plain script for the browser, where what it imports is already a global from an earlier file.
 const browserModule = (f) => read(f).replace(/^import .*$/gm, "").replace(/^export /gm, "");
+// An ES module that imports nothing, as one global object, so its names don't clash with the app's.
+const browserNamespace = (f, name) => {
+  const src = read(f);
+  const names = [...src.matchAll(/^export (?:async )?(?:const|function|let) (\w+)/gm)].map((m) => m[1]);
+  return `window.${name} = (() => {\n${src.replace(/^export /gm, "")}\nreturn { ${names.join(", ")} };\n})();`;
+};
 // The globe (src/globe.js) with d3-geo, which it draws with; the app loads it the first time the globe opens.
 const globeJs = () => [read("node_modules/d3-array/dist/d3-array.min.js"), read("node_modules/d3-geo/dist/d3-geo.min.js"), read("src/globe.js")].join("\n;\n");
-const guideJs = () => [read("node_modules/exifr/dist/lite.umd.js"), read("node_modules/fflate/umd/index.js"), read("src/exif.js").replace(/^export /gm, ""), read("scripts/sidecars.mjs").replace(/^export /gm, ""), read("src/guide.js"), read("src/editor.js"), browserModule("scripts/export-files.mjs"), read("src/export.js"), read("src/journal.js")].join("\n;\n");
+const guideJs = () => [read("node_modules/exifr/dist/lite.umd.js"), read("node_modules/fflate/umd/index.js"), read("src/exif.js").replace(/^export /gm, ""), read("scripts/sidecars.mjs").replace(/^export /gm, ""), browserNamespace("scripts/likeness.mjs", "Likeness"), read("src/guide.js"), read("src/editor.js"), browserModule("scripts/export-files.mjs"), read("src/export.js"), read("src/journal.js")].join("\n;\n");
 const styles = ["central-ui/fonts.css", "central-ui/central-ui.css", "central-ui/app.css", "central-ui/base.css", "src/app.css"];
 let html = read("src/index.html");
 

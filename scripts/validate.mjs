@@ -50,6 +50,13 @@ export function validate(t) {
   });
   for (const p of [...(t.photos || []), ...t.stops.flatMap((s) => s.photos || [])]) if (p.rotate !== undefined && ![90, 180, 270].includes(p.rotate)) at(`photo ${p.src}`, '"rotate" is 90, 180 or 270 (clockwise)');
   for (const p of [...(t.photos || []), ...t.stops.flatMap((s) => s.photos || [])]) if (p.hidden !== undefined && p.hidden !== true) at(`photo ${p.src}`, '"hidden" is true, or left out for a photo that shows');
+  // Scores and fingerprints (scripts/likeness.mjs, written by npm run score, the guide and the site).
+  for (const p of [...(t.photos || []), ...t.stops.flatMap((s) => s.photos || [])]) {
+    if (p.score !== undefined && !(typeof p.score === "number" && p.score >= 0 && p.score <= 100)) at(`photo ${p.src}`, '"score" is a number from 0 to 100');
+    if (p.hash !== undefined && !/^[0-9a-f]{16}$/.test(p.hash)) at(`photo ${p.src}`, '"hash" is 16 hex digits (npm run score writes it)');
+    if (p.tone !== undefined && !/^[0-9a-f]{96}$/.test(p.tone)) at(`photo ${p.src}`, '"tone" is 96 hex digits (npm run score writes it)');
+    if (p.quality !== undefined && !(p.quality && typeof p.quality === "object" && Object.values(p.quality).every((v) => typeof v === "number"))) at(`photo ${p.src}`, '"quality" is { sharpness, exposure, contrast, colour }, numbers from 0 to 100');
+  }
   for (const p of t.photos || []) {
     if (p.stop && !ids.has(p.stop)) at(`photo ${p.src}`, `stop "${p.stop}" does not exist`);
     const s = t.stops.find((x) => x.id === p.stop);
@@ -78,6 +85,13 @@ export function validate(t) {
     }
   }
   if (t.photoLocation !== undefined && !["exact", "50m", "none"].includes(t.photoLocation)) at("photoLocation", 'use "exact", "50m" or "none"');
+  if (t.bestOf !== undefined) {
+    const b = t.bestOf, num = (v) => v === undefined || (Number.isInteger(v) && v >= 0 && v <= 100);
+    if (!b || typeof b !== "object" || Array.isArray(b) || !["quality", "apple", "aesthetic", "people", "favourite"].every((k) => num(b[k]))
+      || (b.docs !== undefined && typeof b.docs !== "boolean")
+      || (b.who !== undefined && (!Array.isArray(b.who) || b.who.length > 50 || b.who.some((x) => !/^[a-z0-9-]{1,40}$/.test(x)))))
+      at("bestOf", 'use { "quality", "apple", "aesthetic", "people", "favourite": whole numbers 0 to 100, "docs": true or false, "who": ["<person id>", ...] }');
+  }
   if (t.lines !== undefined) {
     const l = t.lines;
     if (typeof l !== "object" || ["travelled", "ahead"].some((k) => l[k] !== undefined && !/^#[0-9a-f]{6}$/i.test(l[k])) || (l.style !== undefined && !["solid", "dashed", "dotted"].includes(l.style)))

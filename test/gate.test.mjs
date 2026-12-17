@@ -473,6 +473,9 @@ test("photo files keep their GPS for collaborators; viewers and shared links get
   const as = async (code) => cookieOf(await call("/", post({ code })));
   const kit = await as("moss-fern-5555"), mum = await as("harbour-lantern-77");
   const near = (a, b) => a.every((x, i) => Math.abs(x - b[i]) < 1e-6);
+  // The browser keeps its own copy: a day for the trip's people, ten minutes for a viewer. Never a shared cache.
+  assert.match((await call("/photos/sams-walk/a.jpg", { headers: { Cookie: kit } })).headers.get("cache-control"), /^private, max-age=86400\b/);
+  assert.equal((await call("/photos/sams-walk/a.jpg", { headers: { Cookie: mum } })).headers.get("cache-control"), "private, max-age=600");
   assert.ok(near(await gps(await call("/photos/sams-walk/a.jpg", { headers: { Cookie: kit } })), [-41.27123, 173.28346]));
   assert.ok(near(await gps(await call("/photos/sams-walk/a.jpg", { headers: { Cookie: mum } })), [-41.271, 173.2835]));
   rec.trip.photoLocation = "none";

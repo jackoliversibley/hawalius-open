@@ -179,7 +179,7 @@ function build() {
     return { p, entry: { file: p.name, src: `photos/${id}/${base}.jpg`, thumb: `photos/${id}/${base}-thumb.jpg`,
       ...(p.lat != null ? placePhoto({ lat: p.lat, lng: p.lng }, "exact") : {}), ...(p.taken ? { taken: p.taken } : {}),
       ...(p.stop ? { stop: p.stop.id } : {}), ...(p.manual || (p.stop && p.lat == null) ? { manual: ["stop"] } : {}),
-      ...(g.cameras[p.model]?.shift ? { manual: [...new Set([...(p.manual ? ["stop"] : []), "taken"])] } : {}) } };
+      ...(g.cameras[p.model]?.shift ? { manual: [...new Set([...(p.manual ? ["stop"] : []), "taken"])] } : {}), ...(p.print || {}) } };
   });
   return { trip, photos };
 }
@@ -222,15 +222,18 @@ function preview() {
 }
 
 // The web copy keeps where and when the photo was taken, using the trip's corrected date.
+// The thumbnail also gives the photo its score and similarity fingerprint (scripts/likeness.mjs), kept on p.print.
 async function resize(p, max) {
-  return withGps(await redraw(p.file, max), { lat: p.lat, lng: p.lng, taken: p.taken });
+  return withGps(await redraw(p.file, max, max <= 400 ? (px, w, h, size) => { try { p.print = { ...Likeness.fingerprintPixels(px, w, h, 4, size), w: size[0], h: size[1] }; } catch {} } : null), { lat: p.lat, lng: p.lng, taken: p.taken });
 }
 
-async function redraw(file, max) {
+async function redraw(file, max, pixels) {
   const bmp = await createImageBitmap(file);
   const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = new OffscreenCanvas(Math.round(bmp.width * k), Math.round(bmp.height * k));
-  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  const ctx = c.getContext("2d");
+  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  if (pixels) pixels(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, [bmp.width, bmp.height]);
   bmp.close();
   return new Uint8Array(await (await c.convertToBlob({ type: "image/jpeg", quality: 0.82 })).arrayBuffer());
 }
@@ -239,7 +242,6 @@ async function download() {
   const { trip, photos } = build();
   const enc = new TextEncoder(), files = {};
   files[`trips/${trip.id}.json`] = enc.encode(JSON.stringify(trip, null, 2) + "\n");
-  files[`trips/${trip.id}.photos.json`] = enc.encode(JSON.stringify(photos.map((x) => x.entry), null, 2) + "\n");
   let n = 0, skipped = 0;
   for (const { p, entry } of photos) {
     ++n; progress(`Making web copies… ${n} of ${photos.length}`, n / photos.length);
@@ -249,6 +251,8 @@ async function download() {
       files["public/" + entry.thumb] = [await resize(p, 400), { level: 0 }];
     } catch { skipped++; }
   }
+  // Written after the thumbnails, which give each photo its score and fingerprint.
+  files[`trips/${trip.id}.photos.json`] = enc.encode(JSON.stringify(build().photos.map((x) => x.entry), null, 2) + "\n");
   const zip = fflate.zipSync(files);
   const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([zip], { type: "application/zip" })), download: `${trip.id}.zip` });
   document.body.append(a); a.click(); a.remove();
