@@ -897,6 +897,24 @@ body.tm-editing-nomap .tm-browse { grid-template-columns: repeat(auto-fill, minm
 .tm-sim-acts .ui-button, .tm-sim .tm-browse-head > .ui-secondary:last-child { white-space: nowrap; }
 .tm-sim-top + .tm-hint, .tm-sim-top ~ .tm-hint:last-of-type { margin-bottom: var(--ui-space-4); }
 
+/* Edit trip > Photos > People (src/editor.js peopleView): a face for each person, round, with their name under it. */
+.tm-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--ui-space-3); margin: var(--ui-space-3) 0 var(--ui-space-6); }
+.tm-person { display: flex; flex-direction: column; align-items: center; gap: var(--ui-space-1); padding: var(--ui-space-3) var(--ui-space-2); border: 0; border-radius: var(--ui-radius-lg); background: transparent; color: var(--ui-ink); font: inherit; cursor: pointer; text-align: center; }
+.tm-person:hover { background: var(--ui-fill); }
+.tm-person:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.tm-person .ui-secondary { font-size: var(--ui-type-footnote-size); }
+.tm-person-name { font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-face { width: 72px; height: 72px; border-radius: 50%; overflow: hidden; background: var(--ui-fill); display: grid; place-items: center; flex: none; }
+.tm-face img, .tm-best-person img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tm-face-big { width: 56px; height: 56px; }
+.tm-initials { font: 600 20px/1 var(--ui-font-sans); color: var(--ui-ink-2); }
+.tm-best-person .tm-initials { font-size: 16px; }
+.tm-best-person { display: grid; place-items: center; }
+.tm-person-add .tm-initials { font-size: 28px; font-weight: 400; color: var(--ui-accent); }
+.tm-person-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-3); margin: var(--ui-space-3) 0 var(--ui-space-2); }
+.tm-person-head .ui-button--text { flex-basis: 100%; justify-content: flex-start; padding-left: 0; }
+.tm-person-field { flex: 1 1 200px; margin: 0; }
+
 /* Edit trip > Best photos (src/editor.js bestSection) */
 .tm-best-row { gap: var(--ui-space-3); }
 .tm-best-row input[type="range"] { flex: 0 1 160px; min-width: 96px; accent-color: var(--ui-accent); min-height: 44px; }

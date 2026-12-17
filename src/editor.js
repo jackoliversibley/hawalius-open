@@ -43,12 +43,74 @@ function start() {
 async function loadSignals(ed) {
   const r = await fetch(`api/trips/${encodeURIComponent(ed.trip.id)}/signals`).catch(() => null);
   const sig = r?.ok ? await r.json().catch(() => null) : null;
-  if (e !== ed || !sig || !Object.keys(sig.photos || {}).length) return;
+  if (e !== ed || !sig) return;
   ed.signals = sig;
   rebest();
   if (e.view !== "photos") render();
 }
 function rebest() { if (e?.signals) Likeness.applyBest(e.trip, e.photos, e.signals); }
+
+// ---------- People: who is in which photo ----------
+// A Mac finds faces and groups them into people (scripts/tag-photos.py); here a trip admin names them, looks through
+// each person's photos, says where a match is wrong, merges two people who are the same, and tags someone the Mac
+// missed. Fixes are kept apart from the trip, on top of what the Mac found (scripts/faces.mjs), and saved at once.
+const peopleOf = () => e.signals?.people || [];
+const personById = (id) => peopleOf().find((x) => x.id === id);
+const peopleIn = (p) => e.signals?.photos?.[p.src]?.people || [];
+const personName = (x) => x?.name || "Unnamed";
+const initials = (x) => (x?.name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
+const avatar = (x) => x?.face
+  ? `<img src="api/trips/${encodeURIComponent(e.trip.id)}/signals/people/${encodeURIComponent(x.face)}.jpg" alt="" loading="lazy">`
+  : `<span class="tm-initials" aria-hidden="true">${esc(initials(x))}</span>`;
+function nextPersonId() {
+  const used = new Set([...(e.signals?.edits?.made || []), ...peopleOf().map((x) => x.id)]);
+  let n = 1;
+  while (used.has(`n${n}`)) n++;
+  return `n${n}`;
+}
+// Changes the fixes, saves them, and takes the trip's people and best photos from the answer.
+async function faceEdit(fn, done) {
+  const ed = e, cur = ed.signals?.edits || {};
+  const edits = { names: { ...cur.names }, merged: { ...cur.merged }, not: structuredClone(cur.not || {}), add: structuredClone(cur.add || {}), made: [...(cur.made || [])] };
+  fn(edits);
+  ed.facesBusy = true;
+  const r = await fetch(`api/trips/${encodeURIComponent(ed.trip.id)}/signals/edits`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(edits) }).catch(() => null);
+  ed.facesBusy = false;
+  if (e !== ed) return;
+  const got = r?.ok ? await r.json().catch(() => null) : null;
+  if (!got) { ed.msg = "Couldn't save that change to people. Try again."; return render(); }
+  ed.signals = got;
+  rebest();
+  done?.();
+  render();
+}
+// Tag or untag someone in some photos.
+function tagPeople(photos, id, on) {
+  return faceEdit((x) => {
+    for (const p of photos) {
+      const add = new Set(x.add[p.src] || []), not = new Set(x.not[p.src] || []);
+      if (on) { not.delete(id); if (!peopleIn(p).includes(id)) add.add(id); } else { add.delete(id); not.add(id); }
+      add.size ? (x.add[p.src] = [...add]) : delete x.add[p.src];
+      not.size ? (x.not[p.src] = [...not]) : delete x.not[p.src];
+    }
+  });
+}
+function peopleView() {
+  const list = peopleOf();
+  const card = (x) => `<button class="tm-person" data-person="${esc(x.id)}"><span class="tm-face">${avatar(x)}</span><span class="tm-person-name">${esc(personName(x))}</span><span class="ui-secondary">${x.photos} ${x.photos === 1 ? "photo" : "photos"}</span></button>`;
+  return `<p class="tm-hint">${list.length ? "Everyone found in this trip's photos, most photos first. Open someone to name them, look through their photos, take out a wrong match or merge them with someone else." : e.signals?.made ? "Nobody turns up often enough in this trip's photos to count as a person yet." : "Nobody has been found in this trip's photos yet. Run scripts/tag-photos.py on a Mac to find faces, or add people yourself and tag their photos."} To tag someone who was missed, tick their photos anywhere in Photos and choose them under Tag person.</p>
+    <div class="tm-people">${list.map(card).join("")}<button class="tm-person tm-person-add" data-person-add><span class="tm-face"><span class="tm-initials" aria-hidden="true">+</span></span><span class="tm-person-name">Add a person</span><span class="ui-secondary">and tag their photos</span></button></div>`;
+}
+function personHead(x, n) {
+  const others = peopleOf().filter((y) => y.id !== x.id);
+  return `<div class="tm-person-head">
+    <button class="ui-button ui-button--text" data-b-filter="people">All people</button>
+    <span class="tm-face tm-face-big">${avatar(x)}</span>
+    <label class="tm-field tm-person-field"><span>Name</span><input data-person-name="${esc(x.id)}" value="${esc(x.name || "")}" placeholder="Who is this?" maxlength="60" autocomplete="off"></label>
+    ${others.length ? `<select class="tm-select" data-person-merge="${esc(x.id)}" aria-label="Merge with someone else">${options([["", "Same person as…"], ...others.map((y) => [y.id, `${personName(y)} (${y.photos})`])], "")}</select>` : ""}
+    </div>
+    <p class="tm-hint">${n ? `${esc(personName(x))} is in ${n} ${n === 1 ? "photo" : "photos"}. Tick any that aren't them and press Not them. ` : "No photos yet. "}To add photos, tick them in All or a stop and choose ${esc(personName(x))} under Tag person.</p>`;
+}
 const BEST_ROWS = [
   ["quality", "Photo quality", "Sharp, well exposed and colourful"],
   ["apple", "Apple Photos' rating", "How Photos rates it: composition, lighting, focus"],
@@ -69,7 +131,7 @@ function bestTop(n = 12) {
 const bestStrip = () => `<div class="tm-hero-row" id="best-preview" aria-label="The best photos with these settings">${bestTop().map((p) => `<img src="${esc(p.thumb || p.src)}" alt="" loading="lazy" title="Best-of score ${esc(p.best ?? p.score)}">`).join("")}</div>`;
 function bestSection(t) {
   const sig = e.signals;
-  if (!sig) return `<section class="ui-section"><h3 class="ui-section-label">Best photos</h3><p class="tm-hint">The lead photos are picked by photo quality. To pick by Apple Photos' rating, who is in each photo and your favourites too, run scripts/tag-photos.py for this trip on a Mac with its photos in Apple Photos.</p></section>`;
+  if (!sig || (!sig.made && !sig.people?.length)) return `<section class="ui-section"><h3 class="ui-section-label">Best photos</h3><p class="tm-hint">The lead photos are picked by photo quality. To pick by Apple Photos' rating, who is in each photo and your favourites too, run scripts/tag-photos.py for this trip on a Mac with its photos in Apple Photos.</p></section>`;
   const set = Likeness.bestOf(t), row = ([k, label, meta]) => `<div class="ui-row tm-best-row"><span class="ui-row-main"><label class="ui-row-title" for="best-${k}">${label}</label><span class="ui-row-meta">${meta}</span></span><input type="range" id="best-${k}" min="0" max="100" step="5" value="${set[k]}" data-best-weight="${k}"><output class="tm-best-n" for="best-${k}">${set[k]}</output></div>`;
   const people = (sig.people || []).slice(0, 24);
   return `<section class="ui-section"><h3 class="ui-section-label">Best photos</h3>
@@ -77,7 +139,7 @@ function bestSection(t) {
     <div class="ui-group">${BEST_ROWS.map(row).join("")}
       <label class="ui-row"><span class="ui-row-main"><span class="ui-row-title">Push documents down</span><span class="ui-row-meta">Tickets, receipts, menus and screenshots</span></span><input type="checkbox" data-best-docs${set.docs ? " checked" : ""}></label></div>
     ${people.length ? `<h4 class="tm-sub">Who counts <span class="ui-secondary">${set.who.length ? `${set.who.length} chosen` : "anyone who appears often"}</span></h4>
-    <div class="tm-best-people" role="group" aria-label="People who count">${people.map((x) => `<button class="tm-best-person" data-best-who="${esc(x.id)}" aria-pressed="${set.who.includes(x.id)}" title="In ${esc(x.photos)} photos"><img src="api/trips/${encodeURIComponent(t.id)}/signals/people/${encodeURIComponent(x.id)}.jpg" alt="${esc(x.name || "Person")} (in ${esc(x.photos)} photos)" loading="lazy"></button>`).join("")}</div>` : ""}
+    <div class="tm-best-people" role="group" aria-label="People who count">${people.map((x) => `<button class="tm-best-person" data-best-who="${esc(x.id)}" aria-pressed="${set.who.includes(x.id) || Object.entries(sig.merged || {}).some(([a, b]) => b === x.id && set.who.includes(a))}" title="${esc(personName(x))}, in ${esc(x.photos)} photos">${avatar(x)}</button>`).join("")}</div>` : ""}
     <h4 class="tm-sub">The best of the trip <span class="ui-secondary">with these settings</span></h4>${bestStrip()}
     ${t.bestOf ? `<button class="ui-button ui-button--text" data-best-reset>Back to the usual settings</button>` : ""}</section>`;
 }
@@ -281,7 +343,8 @@ const spotsOf = (s) => [...(s?.places || []), ...(s?.arrive?.waypoints || [])];
 const PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 function photosView() {
   const all = entries(), f = e.filter ?? (all.some((x) => !x.s) ? "unfiled" : "all");
-  let shown = all.filter((x) => f === "all" || (f === "unfiled" ? !x.s : f === "noloc" ? x.p.lat == null : f === "hidden" ? x.p.hidden : x.s?.id === f));
+  const who = f.startsWith("person:") ? personById(f.slice(7)) || { id: f.slice(7) } : null;
+  let shown = who ? all.filter((x) => peopleIn(x.p).includes(who.id)) : all.filter((x) => f === "all" || (f === "unfiled" ? !x.s : f === "noloc" ? x.p.lat == null : f === "hidden" ? x.p.hidden : x.s?.id === f));
   const stop = e.trip.stops.find((x) => x.id === f);
   if (stop) shown = orderedIn(stop, shown);
   const sim = f === "similar" ? similarGroups(all) : null;
@@ -309,9 +372,10 @@ function photosView() {
       ${stars.length ? `<span class="tm-star" title="Leads ${esc(stars.join(", "))}">★ ${esc(stars.join(" · "))}</span>` : ""}
       <figcaption>${best ? `<span class="tm-tag tm-tag-place" title="Score ${esc(p.score)}: sharpness ${esc(p.quality?.sharpness)}, exposure ${esc(p.quality?.exposure)}">Best</span>` : ""}${p.hidden ? `<span class="tm-tag tm-tag-warn">Hidden</span>` : ""}${p.lat != null ? `<span class="tm-tag tm-tag-loc" title="Has a location: ${(+p.lat).toFixed(3)}, ${(+p.lng).toFixed(3)}" role="img" aria-label="Has a location">${PIN}</span>` : ""}${s && (stop || best !== undefined) ? "" : s ? `<span class="tm-tag">${num(s)}. ${esc(s.short || s.name)}</span>` : `<span class="tm-tag tm-tag-warn">Unfiled</span>`}${spot ? `<span class="tm-tag tm-tag-place">${esc(spot.name)}</span>` : ""}</figcaption></figure>`;
   };
-  const chips = `<div class="tm-chips tm-browse-filter" role="group" aria-label="Show">${chip("all", "All", all.length)}${chip("unfiled", "Unfiled", all.filter((x) => !x.s).length)}${chip("noloc", "No location", all.filter((x) => x.p.lat == null).length)}${all.some((x) => x.p.hidden) ? chip("hidden", "Hidden", all.filter((x) => x.p.hidden).length) : ""}${all.length > 1 ? `<button class="tm-chip" data-b-filter="similar" aria-pressed="${f === "similar"}" title="Groups of nearly the same photo, best first">Similar</button>` : ""}${e.trip.stops.map((x, i) => { const n = all.filter((y) => y.s === x).length; return n ? chip(x.id, `${i + 1}. ${x.short || x.name}`, n) : ""; }).join("")}</div>`;
+  const chips = `<div class="tm-chips tm-browse-filter" role="group" aria-label="Show">${chip("all", "All", all.length)}${chip("unfiled", "Unfiled", all.filter((x) => !x.s).length)}${chip("noloc", "No location", all.filter((x) => x.p.lat == null).length)}${all.some((x) => x.p.hidden) ? chip("hidden", "Hidden", all.filter((x) => x.p.hidden).length) : ""}${all.length > 1 ? `<button class="tm-chip" data-b-filter="similar" aria-pressed="${f === "similar"}" title="Groups of nearly the same photo, best first">Similar</button>` : ""}${e.manage && e.signals ? `<button class="tm-chip" data-b-filter="people" aria-pressed="${f === "people" || !!who}" title="Who is in these photos">People <span class="tm-chip-n">${peopleOf().length}</span></button>` : ""}${e.trip.stops.map((x, i) => { const n = all.filter((y) => y.s === x).length; return n ? chip(x.id, `${i + 1}. ${x.short || x.name}`, n) : ""; }).join("")}</div>`;
   if (sim) return chips + similarView(all, sim, card) + (sel.size ? bulkBar() : "");
-  return `${chips}
+  if (f === "people") return chips + peopleView();
+  return `${chips}${who ? personHead(who, shown.length) : ""}
     ${shown.length ? `<div class="tm-browse-head"><span class="ui-secondary">${shown.length} ${shown.length === 1 ? "photo" : "photos"}${stop ? " · drag to reorder" : ""}</span>
       <button class="ui-button ui-button--text" data-b-all>${sel.size === shown.length ? "Select none" : "Select all"}</button></div>
       ${stop && e.reorderWarn ? `<p class="tm-warn" role="status">${esc(e.reorderWarn)} <button class="ui-button ui-button--text" data-b-undo>Undo</button><button class="ui-button ui-button--text" data-b-keep>Keep it</button></p>` : ""}
@@ -414,6 +478,8 @@ function bulkBar() {
     <span class="tm-bulk-n">${picked.length} selected</span>
     <select class="tm-select tm-bulk-sel" data-bulk-stop aria-label="Move to a stop">${options(stopOpts, "")}</select>
     ${one && spotsOf(one).length ? `<select class="tm-select tm-bulk-sel" data-bulk-at aria-label="Pin to a place">${options([["", "Pin to place…"], ...spotsOf(one).map((q) => [q.id, q.name]), ["-", "Whole stop"]], "")}</select>` : ""}
+    ${e.manage && e.signals ? `<select class="tm-select tm-bulk-sel" data-bulk-person aria-label="Tag a person in these photos">${options([["", "Tag person…"], ...peopleOf().map((y) => [y.id, personName(y)]), ["+", "New person"]], "")}</select>` : ""}
+    ${e.filter?.startsWith("person:") ? `<button class="ui-button tm-pill" data-bulk-not>Not them</button>` : ""}
     <button class="ui-button tm-pill" data-bulk-rotate>Rotate ↻</button>
     ${picked.every((x) => x.p.hidden) ? `<button class="ui-button tm-pill" data-bulk-hide="0">Unhide</button>` : `<button class="ui-button tm-pill" data-bulk-hide="1">Hide</button>`}
     <button class="ui-button tm-pill" data-pick="photos" aria-pressed="${e.picking === "photos"}">${e.picking === "photos" ? "Click the map…" : "Pin location"}</button>
@@ -471,7 +537,9 @@ function photoDetails(p) {
     q.contrast != null ? `contrast ${q.contrast}` : null, q.colour != null ? `colour ${q.colour}` : null,
     alike != null && alike < 100 ? `${alike}% alike to its group's best` : alike === 100 ? "best of its group" : null,
     ].filter(Boolean);
-  return bits.length ? `<p class="tm-lb-meta">${esc(bits.join(" · "))}</p>` : `<p class="tm-lb-meta">Not scored yet</p>`;
+  const who = e.manage && e.signals ? peopleIn(p).map((id) => personName(personById(id))) : [];
+  return (bits.length ? `<p class="tm-lb-meta">${esc(bits.join(" · "))}</p>` : `<p class="tm-lb-meta">Not scored yet</p>`)
+    + (who.length ? `<p class="tm-lb-meta">In it: ${esc(who.join(", "))}</p>` : "");
 }
 // Hidden photos (photos[].hidden) stay in Edit trip for collaborators and trip admins; nobody else gets them.
 function hide(p, on) { if (on) p.hidden = true; else delete p.hidden; changed(); }
@@ -757,6 +825,30 @@ $("editor-body").addEventListener("change", (ev) => {
     for (const p of picked) { const k = e.shown.findIndex((x) => x.p === p); if (k >= 0) { linkPhoto(k, el.value === "-" ? "" : el.value); entriesRefresh(); } }
     e.msg = `${picked.length} ${picked.length === 1 ? "photo" : "photos"} moved.`; e.sel = new Set(); changed(); return render();
   }
+  if (el.dataset.personName !== undefined) {
+    const id = el.dataset.personName, name = el.value.trim().slice(0, 60);
+    faceEdit((x) => { if (name) x.names[id] = name; else delete x.names[id]; });
+    return;
+  }
+  if (el.dataset.personMerge && el.value) {
+    const from = el.dataset.personMerge, into = el.value, a = personName(personById(from)), b = personName(personById(into));
+    faceEdit((x) => {
+      x.merged[from] = into;
+      // The name they were given carries over when the other person has none.
+      if (x.names[from] && !x.names[into] && !personById(into)?.name) x.names[into] = x.names[from];
+    }, () => { e.filter = `person:${into}`; e.msg = `${a} and ${b} are now one person.`; });
+    return;
+  }
+  if ("bulkPerson" in el.dataset && el.value) {
+    const picked = e.shown.filter((x) => e.sel.has(x.p)).map((x) => x.p), n = picked.length;
+    const id = el.value === "+" ? nextPersonId() : el.value;
+    e.sel = new Set();
+    if (el.value === "+") {
+      faceEdit((x) => { x.made.push(id); for (const p of picked) x.add[p.src] = [...new Set([...(x.add[p.src] || []), id])]; }, () => { e.filter = `person:${id}`; });
+      setTimeout(() => $("editor-body").querySelector(`[data-person-name="${id}"]`)?.focus(), 400);
+    } else tagPeople(picked, id, true).then(() => { e.msg = `${personName(personById(id))} tagged in ${n} ${n === 1 ? "photo" : "photos"}.`; render(); });
+    return;
+  }
   if ("bulkAt" in el.dataset && el.value) {
     for (const x of e.shown) if (e.sel.has(x.p)) el.value === "-" ? delete x.p.at : (x.p.at = el.value);
     changed(); return render();
@@ -803,6 +895,19 @@ $("editor-body").addEventListener("click", async (ev) => {
   if ("ovAdd" in d) { t.overview.push({ id: "", title: "New section", kind: "list", items: [] }); changed(); render(); const ins = $("editor-body").querySelectorAll("[data-ov-title]"); ins[ins.length - 1]?.select(); return; }
   if (d.shift) { const [n, dir] = d.shift.split(":").map(Number); e.open = -1; moveStop(n, n + dir); return; }
   if (d.view) { e.view = d.view; if ("filterUnfiled" in d) e.filter = "unfiled"; render(); $("editor-body").scrollTop = 0; return; }
+  if (d.person) { e.filter = `person:${d.person}`; e.sel = new Set(); render(); $("editor-body").scrollTop = 0; return; }
+  if ("personAdd" in d) {
+    const id = nextPersonId();
+    faceEdit((x) => { x.made.push(id); }, () => { e.filter = `person:${id}`; e.sel = new Set(); });
+    setTimeout(() => $("editor-body").querySelector(`[data-person-name="${id}"]`)?.focus(), 400);
+    return;
+  }
+  if ("bulkNot" in d) {
+    const id = e.filter.slice(7), picked = [...e.sel], n = picked.length;
+    e.sel = new Set();
+    tagPeople(picked, id, false).then(() => { e.msg = `${personName(personById(id))} taken out of ${n} ${n === 1 ? "photo" : "photos"}.`; render(); });
+    return;
+  }
   if (d.bFilter) { e.filter = d.bFilter; e.sel = new Set(); e.reorderWarn = ""; e.simUndo = null; render(); return; }
   if (d.simKeep) { const [n, keep] = d.simKeep.split(":").map(Number); keepBestOf([similarGroups(entries())[n]].filter(Boolean), keep); return; }
   if ("simAll" in d) { keepBestOf(similarGroups(entries()), 1); return; }
