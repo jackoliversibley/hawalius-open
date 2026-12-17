@@ -15,7 +15,7 @@
 //   POST /oauth/token                             authorization_code and refresh_token grants
 import { checkPassword } from "../gate/passwords.js";
 import { hashCode, hmacHex, normalise, sameText } from "../gate/codes.js";
-import { networkKey, readSignedIn, storeOf } from "../gate/gate.js";
+import { codesPaused, logTry, networkKey, PAUSED, readSignedIn, storeOf } from "../gate/gate.js";
 import { doc, esc, HTML_HEADERS } from "../gate/pages.js";
 import { D1OAuthStore } from "./store.js";
 
@@ -149,9 +149,10 @@ const back = (params, extra) => {
 };
 
 // Who this login code is, as the grant records it: { who, code_hash } or null.
-async function identify(env, codes, typed) {
+async function identify(env, codes, typed, paused = false) {
   if (!typed) return null;
   if (String(env.ADMIN_CODE || "").length >= MIN_ADMIN_CODE && sameText(typed, normalise(env.ADMIN_CODE))) return { who: "admin", code_hash: await adminHash(env) };
+  if (paused) return null;
   const c = codes && (await codes.byHash(await hashCode(env.SESSION_SECRET, typed)));
   if (!c || !c.active || c.shared || (ADMIN_ONLY && !isAdminCode(c))) return null;
   return { who: c.id, code_hash: c.code_hash };
@@ -191,7 +192,11 @@ async function authorize(request, env, store, codes, url) {
       const { success } = await env.LOGIN_LIMIT.limit({ key: networkKey(request.headers.get("CF-Connecting-IP") || "unknown") });
       if (!success) return consentPage({ client, params, signedIn: false, error: "Too many tries. Wait a minute, then try again." }, 429);
     }
-    id = raw.email ? await identifyByPassword(codes, raw.email, raw.code) : await identify(env, codes, normalise(raw.code));
+    // Login codes pause for everyone while the site is seeing a flood of wrong ones (the brake in gate.js).
+    const paused = !raw.email && (await codesPaused(codes));
+    id = raw.email ? await identifyByPassword(codes, raw.email, raw.code) : await identify(env, codes, normalise(raw.code), paused);
+    if (!id && paused) { await logTry(env, codes, request, "limited"); return consentPage({ client, params, signedIn: false, error: PAUSED }, 429); }
+    if (!id) await logTry(env, codes, request, "wrong");
     if (!id) return consentPage({ client, params, signedIn: false, error: ADMIN_ONLY ? "That isn't an admin's code. Only admins can connect for now." : "That didn't work. Check it and try again." }, 401);
     if (id.who !== "admin") await codes.touch(id.who, Date.now());
   }

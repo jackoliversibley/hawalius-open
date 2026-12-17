@@ -247,8 +247,8 @@ export async function api(request, env, url, user, deps) {
 // Sent with every answer: never framed by another site, no type sniffing, no full addresses leaked to other sites.
 // The app's pages also get a Content Security Policy that only runs the site's own scripts (the gate's pages and the
 // shared photo pages set a stricter one of their own).
-const APP_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; "
-  + "connect-src 'self' https:; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; "
+const APP_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
+  + "connect-src 'self' https:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; "
   + "form-action 'self'; frame-ancestors 'none'";
 export function secure(res) {
   if (!res || res.status === 101) return res;

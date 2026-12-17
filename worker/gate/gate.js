@@ -43,6 +43,26 @@ export function networkKey(ip) {
   return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
+// The site-wide brake on guessing login codes. A typed code is checked against every code at once, and the limit of
+// ten tries a minute is per network, so someone with thousands of addresses could otherwise try millions a day.
+// Once the whole site has seen this many wrong tries in a few minutes, login codes pause until it calms down.
+// Email and password, the admin code and people already signed in carry on as usual.
+export const BRAKE = { wrong: 300, minutes: 10 };
+export async function codesPaused(store, now = Date.now()) {
+  if (!store?.wrongSince) return false;
+  try { return (await store.wrongSince(now - BRAKE.minutes * 60000)) >= BRAKE.wrong; } catch { return false; }
+}
+export const PAUSED = `Too many wrong codes have been tried on this site, so login codes are paused for up to ${BRAKE.minutes} minutes. Try again then, or sign in with your email and password.`;
+
+// Every try goes in the sign-in log, with a keyed hash of the network (never the address) and the country.
+export async function logTry(env, store, request, outcome, codeId = "") {
+  if (!store?.logSignIn) return;
+  try {
+    const net = networkKey(request.headers.get("CF-Connecting-IP") || "unknown");
+    await store.logSignIn({ at: Date.now(), code_id: codeId, outcome, net: (await hashCode(env.SESSION_SECRET, `net:${net}`)).slice(0, 16), country: String(request.cf?.country || request.headers.get("CF-IPCountry") || "").slice(0, 2).toUpperCase() });
+  } catch {} // the log must never stop anyone signing in
+}
+
 // Where to go after signing in: a page on this site, never another site.
 export function safeNext(value) {
   const v = String(value || "");
@@ -104,18 +124,25 @@ async function changesTrips(env, request, store, c) {
   return (await allTrips(env, request)).some((t) => t.owner === c.id);
 }
 
+// Two set-up mistakes that stop sign-in on your own server, said plainly instead of failing quietly.
+// Plain http anywhere but this computer: browsers won't keep the session cookie, which is marked Secure.
+const plainHttp = (request, url) => (url.protocol === "http:" && !isLocal(request)
+  ? "This address is plain http, so your browser won't keep you signed in. Open the site over https, or on the server itself as http://localhost. If you run this site, see \"Host it\" in the README."
+  : "");
+// The page was opened at one address but the site thinks it lives at another: a proxy in front without PUBLIC_URL.
+function wrongAddress(request, url) {
+  let from;
+  try { from = new URL(request.headers.get("Origin") || ""); } catch { return ""; }
+  if (!/^https?:$/.test(from.protocol) || from.origin === url.origin) return "";
+  return `You opened this site at ${from.origin}, but it thinks its address is ${url.origin}, so it can't sign you in. If you run this site, set PUBLIC_URL to the address people use (and TRUST_PROXY if it is behind a proxy): see "Host it" in the README.`;
+}
+
 async function login(request, env, store, url) {
-  if (!sameOrigin(request, url)) return loginPage({ error: "Something went wrong. Please try again." }, 400);
+  if (!sameOrigin(request, url)) return loginPage(wrongAddress(request, url) ? { notice: wrongAddress(request, url) } : { error: "Something went wrong. Please try again." }, 400);
   const form = await readForm(request);
   const next = safeNext(form.get("next"));
   const net = networkKey(request.headers.get("CF-Connecting-IP") || "unknown");
-  // Every try goes in the sign-in log, with a keyed hash of the network (never the address) and the country.
-  const log = async (outcome, codeId = "") => {
-    if (!store?.logSignIn) return;
-    try {
-      await store.logSignIn({ at: Date.now(), code_id: codeId, outcome, net: (await hashCode(env.SESSION_SECRET, `net:${net}`)).slice(0, 16), country: String(request.cf?.country || request.headers.get("CF-IPCountry") || "").slice(0, 2).toUpperCase() });
-    } catch {} // the log must never stop anyone signing in
-  };
+  const log = (outcome, codeId = "") => logTry(env, store, request, outcome, codeId);
   if (env.LOGIN_LIMIT) {
     const { success } = await env.LOGIN_LIMIT.limit({ key: net });
     if (!success) { await log("limited"); return loginPage({ error: "Too many tries. Wait a minute, then try again.", next }, 429); }
@@ -143,6 +170,7 @@ async function login(request, env, store, url) {
     await log("ok", "admin");
     return redirect(next || "/", [await cookieFor(env, "admin")]);
   }
+  if (await codesPaused(store)) { await log("limited"); return loginPage({ error: PAUSED, next }, 429); }
   const c = store && (await store.byHash(await hashCode(env.SESSION_SECRET, typed)));
   if (!c || !c.active) return wrong();
   // A code for someone who can change trips is a one-time invite: they set a password next (/welcome).
@@ -522,7 +550,7 @@ export async function gate(request, env, user, deps = {}) {
   }
   if (user) return null;
   if (path.startsWith("/api/")) return null; // the API answers 401 itself
-  if (path === "/" && get) return loginPage({ next: safeNext(url.searchParams.get("next")) });
+  if (path === "/" && get) return loginPage({ next: safeNext(url.searchParams.get("next")), notice: plainHttp(request, url) });
   if (get && (request.headers.get("Accept") || "").includes("text/html")) return redirect(`/?next=${encodeURIComponent(path)}`);
   return new Response("Enter your login code at /", { status: 401, headers: { "Cache-Control": "no-store" } });
 }

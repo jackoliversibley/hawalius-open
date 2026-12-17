@@ -61,6 +61,39 @@ function clientIp(req) {
   return direct.replace(/^::ffff:/, "");
 }
 
+// How much one request may send. A photo is at most 8 MB (about 11 MB as base64 through /mcp) and a trip with
+// thousands of photos is a few MB of JSON, so 32 MB covers the API; pages and sign-in forms need very little, and
+// anyone can reach those before signing in. Without a cap, one huge upload would fill the server's memory.
+const MB = 1024 * 1024;
+export const bodyLimit = (path) => (path.startsWith("/api/") || path === "/mcp" ? (+E.MAX_BODY_MB || 32) * MB : MB);
+
+class TooLarge extends Error {}
+
+// The request's body as a stream that stops, with an error, once it passes the limit (a sender needn't say how much
+// it is sending, so the Content-Length check alone isn't enough).
+function capped(req, limit) {
+  let seen = 0;
+  return new ReadableStream({
+    start(c) {
+      req.on("data", (chunk) => {
+        seen += chunk.length;
+        if (seen > limit) { c.error(new TooLarge()); req.destroy(); return; }
+        c.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.length));
+      });
+      req.on("end", () => { try { c.close(); } catch {} });
+      req.on("error", (e) => { try { c.error(e); } catch {} });
+    },
+    cancel() { req.destroy(); },
+  });
+}
+
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+// DEV_USER signs everyone on this computer in as a pretend admin, for trying things out. The app checks the
+// address asked for is localhost, but on a plain server that comes from the Host header, which a visitor chooses.
+// So here it also needs a connection from this computer itself, and is off altogether once the server is set up
+// for real use (production, a public address or a proxy in front).
+export const devAllowed = (e = E) => !!e.DEV_USER && e.NODE_ENV !== "production" && !e.TRUST_PROXY && !e.PUBLIC_URL;
+
 function toRequest(req) {
   const proto = E.TRUST_PROXY && req.headers["x-forwarded-proto"] ? String(req.headers["x-forwarded-proto"]).split(",")[0] : req.socket.encrypted ? "https" : "http";
   const base = E.PUBLIC_URL ? new URL(E.PUBLIC_URL) : new URL(`${proto}://${req.headers.host || "localhost"}`);
@@ -72,7 +105,7 @@ function toRequest(req) {
   }
   headers.set("CF-Connecting-IP", clientIp(req));
   if (E.TRUST_PROXY === "cloudflare" && req.headers["cf-ipcountry"]) headers.set("CF-IPCountry", String(req.headers["cf-ipcountry"]));
-  const body = req.method === "GET" || req.method === "HEAD" ? undefined : req;
+  const body = req.method === "GET" || req.method === "HEAD" ? undefined : capped(req, bodyLimit(url.pathname));
   return new Request(url, { method: req.method, headers, body, duplex: "half" });
 }
 
@@ -93,12 +126,21 @@ async function send(res, response) {
 
 export function serve(env = makeEnv(), port = +(E.PORT || 8787), host = E.HOST || "0.0.0.0") {
   const server = http.createServer(async (req, res) => {
-    try { await send(res, await handle(toRequest(req), env)); }
+    try {
+      const path = String(req.url || "").split("?")[0];
+      if (+req.headers["content-length"] > bodyLimit(path)) {
+        res.writeHead(413, { "content-type": "text/plain", connection: "close" });
+        return res.end("That's too large to send");
+      }
+      const mine = env.DEV_USER && !(devAllowed() && LOOPBACK.has(req.socket.remoteAddress)) ? { ...env, DEV_USER: "" } : env;
+      await send(res, await handle(toRequest(req), mine));
+    }
     catch (e) { console.error(e); if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" }); res.end("Something went wrong"); }
   });
   server.listen(port, host, () => console.log(`Hawalius on http://${host === "0.0.0.0" ? "localhost" : host}:${port}`));
   if (String(env.SESSION_SECRET || "").length < 32 || String(env.ADMIN_CODE || "").length < 12)
     console.warn("Not set up yet: set SESSION_SECRET (32+ characters, openssl rand -base64 32) and ADMIN_CODE (12+) in .env. Until then every page says so.");
+  if (env.DEV_USER) console.warn(devAllowed() ? `DEV_USER is set: anyone on this computer is signed in as "${env.DEV_USER}", an admin, without a code. For trying things out only.` : "DEV_USER is set but ignored, because this server is set up for real use (NODE_ENV=production, PUBLIC_URL or TRUST_PROXY).");
   // The daily clean-up (deleted trips' photos after 3 days, old sign-in records), as the Worker's cron does.
   const daily = () => cleanUp(env).then((d) => d.trips.length && console.log(`Clean-up: removed ${d.trips.join(", ")}`)).catch((e) => console.error("Clean-up failed", e));
   setTimeout(daily, 60_000);

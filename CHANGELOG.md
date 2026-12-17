@@ -22,6 +22,8 @@ The first public release.
 - **People and privacy:** invite-only sign-in with login codes or email and password; Viewers, Collaborators and
   Trip admins per trip; viewers get photo locations only as precisely as the trip allows; site admins don't see
   people's trips. A private journal per trip.
+- **Security:** three-word login codes with per-network and site-wide limits on wrong tries, capped uploads,
+  fonts and scripts served only by the site itself, and photo links fetched only from the public internet.
 - **Export:** HTML, a printable photo book (PDF), Markdown, KML, GPX, SVG, photos and a full backup.
 - **Claude (MCP):** a remote MCP server at `/mcp`, so you can file photos, write up stops and keep a journal by
   talking to Claude.

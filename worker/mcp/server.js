@@ -10,7 +10,7 @@ const TOOLS = [...EVERYONE, ...ADMIN_TOOLS];
 import { bearerUser, challenge, cors } from "../oauth/oauth.js";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const SERVER = { name: "hawalius", title: "Hawalius", version: "0.1.0" };
+const SERVER = { name: "hawalius", title: "Hawalius", version: "1.0.0" } /* as package.json; test/mcp.test.mjs checks */;
 
 export const INSTRUCTIONS = `Hawalius keeps someone's trips as a map they step through, stop by stop, in the order the trip happened.
 A trip has stops; each stop has places (points of interest, pinned on the map), side trips out to some of those places, how they travelled there, writing under the trip's sections (prose or lists of lines), and photos.
