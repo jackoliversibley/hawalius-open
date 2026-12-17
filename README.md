@@ -227,6 +227,7 @@ then sets the same `hw_session` cookie. Codes keep working, so people without Go
 Hawalius is also a remote MCP server at `https://<your site>/mcp`, so you can work on your trips from Claude: look at
 photos, file them under stops and pin them to places (points of interest, or where a side trip went), caption them,
 write each stop up section by section, add places, side trips and stops, reorder them, and add a few photos at a time.
+To change it or add a tool, see [docs/mcp.md](docs/mcp.md).
 
 - **Connect:** in Claude, Settings, Connectors, Add custom connector, with the address `https://<your site>/mcp`.
   Claude registers itself and opens a Hawalius page where you type your code. In Claude Code:
@@ -332,8 +333,14 @@ Every page, photo and API call needs a signed-in person, and each trip is checke
 passwords and tokens are stored only as keyed or salted hashes. Viewers get photo locations no finer than the trip
 allows, in the data and in the photo files. Session cookies are tied to the credentials that made them, so a new
 password, code or `ADMIN_CODE` signs out every older session. Pages carry a Content Security Policy and can't be
-framed by other sites. Found a problem? Please report it privately to the repository's owner rather than in a public
-issue.
+framed by other sites. Found a problem? Please report it privately: see [SECURITY.md](SECURITY.md).
+
+## More
+
+- [docs/architecture.md](docs/architecture.md): how the pieces fit together, and what is kept where.
+- [docs/mcp.md](docs/mcp.md): how the MCP server works, and how to add a tool.
+- [docs/photo-apps.md](docs/photo-apps.md): getting photos out of Apple, Google, Amazon, OneDrive and phones.
+- [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## Licence
 

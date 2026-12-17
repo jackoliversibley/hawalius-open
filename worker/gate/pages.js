@@ -16,6 +16,10 @@ export const HTML_HEADERS = {
   'X-Robots-Tag': 'noindex',
 };
 
+// Where this site's source code is, linked from the sign-in page. The AGPL asks anyone who runs a changed copy for
+// other people to offer them its source: set SOURCE_URL to your own copy's address if you change the code.
+export const SOURCE = { url: 'https://github.com/jackoliversibley/hawalius-open' };
+
 export function doc(title, body, status = 200) {
   const html = `<!DOCTYPE html>
 <html lang="en-GB">
@@ -70,7 +74,7 @@ ${next ? `<input type="hidden" name="next" value="${esc(next)}">` : ''}
 ${error && !email ? `<p class="hw-error" id="code-error" role="alert">${esc(error)}</p>` : ''}
 <button class="ui-button" type="submit">Continue with code</button>
 </form>
-<p class="hw-aside hw-legal-links">By signing in you agree to the <a href="/terms">Terms</a> and the <a href="/privacy">Privacy Policy</a>.</p>
+<p class="hw-aside hw-legal-links">By signing in you agree to the <a href="/terms">Terms</a> and the <a href="/privacy">Privacy Policy</a>. Hawalius is open source: <a href="${esc(SOURCE.url)}">source code</a>.</p>
 </main>`, status);
 }
 

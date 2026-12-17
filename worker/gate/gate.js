@@ -13,7 +13,7 @@ import { D1Store } from "./store.js";
 import { allTrips, setTripLevel, SUPPORT_HOURS, tripAccess, tripAdmins, tripRoles } from "./access.js";
 import { privacyPage, termsPage, TERMS_VERSION } from "./legal.js";
 import { checkPassword, hashPassword, passwordProblem } from "./passwords.js";
-import { accountDeletedPage, accountPage, tripPeoplePage, welcomePage, adminPage, adminTripsPage, codePage, loginPage, newCodePage, notFound, doc, signInsPage } from "./pages.js";
+import { SOURCE, accountDeletedPage, accountPage, tripPeoplePage, welcomePage, adminPage, adminTripsPage, codePage, loginPage, newCodePage, notFound, doc, signInsPage } from "./pages.js";
 import { summariseSignIns } from "./signins.js";
 import { deleteAuthor, deleteJournal } from "../journal.js";
 import { isLocal } from "../auth.js";
@@ -432,6 +432,7 @@ async function deleteAccount(request, env, store, user) {
 
 // Runs before the app. Returns a Response when the gate answers the request itself, or null to let the app answer.
 export async function gate(request, env, user, deps = {}) {
+  if (env.SOURCE_URL && /^https:\/\//.test(env.SOURCE_URL)) SOURCE.url = env.SOURCE_URL;
   const url = new URL(request.url);
   const path = url.pathname;
   const get = request.method === "GET" || request.method === "HEAD";
