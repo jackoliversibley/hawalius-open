@@ -14,7 +14,7 @@ const text = (x) => (typeof x === "string" ? x : x.text);
 
 let e = null; // { trip, photos, open, sure, busy, msg, dirty }
 
-function start() {
+function start(o) {
   const { trip, idx } = TM.current();
   if (!trip || trip.access !== "edit") return;
   const { photos = [], routes, owner, access, manage, ...t } = copy(trip);
@@ -29,7 +29,7 @@ function start() {
       if (Object.keys(v).length) s.sections = v;
     }
   }
-  e = { trip: t, photos, owner, manage: !!manage, open: idx >= 0 ? idx : -1, sure: false, busy: "", msg: "", dirty: false };
+  e = { trip: t, photos, owner, manage: !!manage, open: idx >= 0 ? idx : -1, sure: false, busy: "", msg: "", dirty: false, ...(o?.view === "photos" ? { view: "photos" } : {}) };
   $("editor").hidden = false;
   mapPreview(true);
   render();
@@ -395,7 +395,8 @@ function photosView() {
   const chips = `<div class="tm-chips tm-browse-filter" role="group" aria-label="Show">${chip("all", "All", all.length)}${chip("unfiled", "Unfiled", all.filter((x) => !x.s).length)}${chip("noloc", "No location", all.filter((x) => x.p.lat == null).length)}${all.some((x) => x.p.hidden) ? chip("hidden", "Hidden", all.filter((x) => x.p.hidden).length) : ""}${all.length > 1 ? `<button class="tm-chip" data-b-filter="similar" aria-pressed="${f === "similar"}" title="Groups of nearly the same photo, best first">Similar</button>` : ""}${e.manage && e.signals ? `<button class="tm-chip" data-b-filter="people" aria-pressed="${f === "people" || !!who}" title="Who is in these photos">People <span class="tm-chip-n">${shownPeople().length}</span></button>` : ""}${e.trip.stops.map((x, i) => { const n = all.filter((y) => y.s === x).length; return n ? chip(x.id, `${i + 1}. ${x.short || x.name}`, n) : ""; }).join("")}</div>`;
   if (sim) return chips + similarView(all, sim, card) + (sel.size ? bulkBar() : "");
   if (f === "people") return chips + peopleView();
-  return `${chips}${who ? personHead(who, shown.length) : ""}
+  const across = `<p class="tm-hint tm-pm-from-editor">Looking for one photo? The Photo manager filters by person, stop and date, and shows your other trips beside this one. <button class="ui-button ui-button--text" data-to-photos>Open in Photo manager</button></p>`;
+  return `${chips}${who ? personHead(who, shown.length) : across}
     ${shown.length ? `<div class="tm-browse-head"><span class="ui-secondary">${shown.length} ${shown.length === 1 ? "photo" : "photos"}${stop ? " · drag to reorder" : ""}</span>
       <button class="ui-button ui-button--text" data-b-all>${sel.size === shown.length ? "Select none" : "Select all"}</button></div>
       ${stop && e.reorderWarn ? `<p class="tm-warn" role="status">${esc(e.reorderWarn)} <button class="ui-button ui-button--text" data-b-undo>Undo</button><button class="ui-button ui-button--text" data-b-keep>Keep it</button></p>` : ""}
@@ -902,6 +903,7 @@ $("editor-body").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button");
   if (!b) return;
   const d = b.dataset, t = e.trip, i = e.open, s = t.stops[i];
+  if ("toPhotos" in d) return toPhotos();
   if ("closeStop" in d) { e.open = -1; render(); return; }
   if (d.bestWho) { bestChange((set) => { set.who = set.who.includes(d.bestWho) ? set.who.filter((x) => x !== d.bestWho) : [...set.who, d.bestWho]; }); render(); return; }
   if ("bestReset" in d) { delete t.bestOf; rebest(); changed(); render(); return; }
@@ -1165,6 +1167,16 @@ $("editor-body").addEventListener("drop", (ev) => {
   reorder(from, from < to ? to : to);
 });
 $("editor-save").addEventListener("click", () => save(false));
+// The Photo manager (src/photos.js) on this trip, saving first; its Edit trip button comes back here.
+async function toPhotos() {
+  if (!e || e.busy) return;
+  const id = e.trip.id;
+  if (e.dirty) { await save(false); if (!e || e.dirty) return; }
+  e.dirty = false;
+  close();
+  TM.openPhotos?.({ trips: [id], back: { from: "editor", trip: id, idx: -1 } });
+}
+$("editor-photos").addEventListener("click", toPhotos);
 $("editor-save-close").addEventListener("click", () => save(true));
-TM.openEditor = start;
+TM.openEditor = (o) => start(o);
 }

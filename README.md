@@ -282,6 +282,14 @@ on the site are merged in its memory, and names given on one trip show on every 
 straight away (someone tagged by hand counts as a middling face). Like the faces, names only ever go to the trip's
 admins, never to viewers, shared links or exports.
 
+### Photo manager
+
+**Photo manager** (beside Edit on the map, or press P; also on the globe and in Edit trip) shows every photo of one
+trip, a few trips or all the trips you can see. Filter by trip, stop, who is in them (people named in People, matched
+by name across trips), the best of each stop, hidden, no location, not on a stop, dates, and words (places, captions,
+names, dates); group by trip, stop, month, day or person. Tick photos to hide or show them, tag someone, move them to a
+stop or make one a stop's hero, in the trips you may edit. A photo's lightbox has **Show on map** and **Edit trip**.
+**Map** (one trip) or **Globe** (several) takes you back; `#photos` and `#photos/<trip id>` open it directly.
 ## The map
 
 Two views, switched at the top right (or S): **Satellite** (Esri World Imagery with place and road labels) and

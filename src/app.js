@@ -1245,9 +1245,16 @@ function renderTrips() {
   document.title = `${trip.title} · ${CFG.title || "Travel memories"}`;
   // Edit sits in the top bar too, so it's there with the panel hidden.
   $("edit-open").hidden = trip.access !== "edit";
+  $("photos-open").hidden = false;
 }
 $("mode").addEventListener("click", () => setMode(sat() ? "map" : "satellite"));
 $("edit-open").addEventListener("click", () => window.TM?.openEditor?.());
+// The Photo manager (src/photos.js) opens on this trip, at the stop you're on; its Map button brings you back here.
+function openPhotos() {
+  if (!trip) return;
+  window.TM?.openPhotos?.({ trips: [trip.id], stop: idx >= 0 ? trip.stops[idx].id : "", back: { from: "map", trip: trip.id, idx } });
+}
+$("photos-open").addEventListener("click", openPhotos);
 
 // ---------- Trip picker ----------
 // The trip's title opens a list of every trip you can see, newest first and grouped by year, with a search over
@@ -1371,6 +1378,13 @@ function go(i, force) {
 
 function fromHash() {
   const h = decodeURIComponent(location.hash.slice(1));
+  // #photos is the Photo manager on every trip, #photos/<trip id> on one.
+  if (h === "photos" || h.startsWith("photos/")) {
+    const one = trips.find((x) => x.id === h.slice(7));
+    if (!trip) openTrip((one || trips.find((x) => x.id === stored("tm-trip")) || trips[0]).id, -1);
+    if (!window.TM?.photosOpen?.()) window.TM?.openPhotos?.({ trips: one ? [one.id] : null, back: { from: one ? "map" : "globe", trip: (one || trip).id, idx: -1 } });
+    return;
+  }
   const t = trips.find((x) => h === x.id || h.startsWith(x.id + "-")) || trips.find((x) => x.id === stored("tm-trip")) || trips[0];
   const sid = h.startsWith(t.id + "-") ? h.slice(t.id.length + 1) : "";
   const i = t.stops.findIndex((s) => s.id === sid);
@@ -1443,11 +1457,12 @@ $("search-input").addEventListener("keydown", (e) => {
 addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("search").hidden ? openSearch() : closeSearch(); return; }
   if (e.key === "Escape") { closeSearch(); return; }
-  if (!$("search").hidden || !$("guide").hidden || !$("picker").hidden || !$("globe").hidden || e.target.matches("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!$("search").hidden || !$("guide").hidden || !$("picker").hidden || !$("globe").hidden || !$("pm").hidden || !$("editor").hidden || e.target.matches("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === "ArrowRight" || e.key === "j") step(1);
   else if (e.key === "ArrowLeft" || e.key === "k") step(-1);
   else if (e.key === "m") cycleNav();
   else if (e.key === "e" && trip?.access === "edit") window.TM?.openEditor?.();
+  else if (e.key === "p") openPhotos();
   else if (e.key === "Home" || e.key === "o") go(-1);
   else if (e.key === "/") { e.preventDefault(); openSearch(); }
   else if (e.key === "n") window.TM?.openGuide?.();
@@ -1502,6 +1517,7 @@ window.TM = { ...window.TM,
     openTrip(id, at);
   },
   current: () => ({ trip, idx }),
+  globe: () => openGlobe(),
   trips: () => trips,
   me: () => me,
   go: (i, force) => go(i, force),

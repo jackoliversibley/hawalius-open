@@ -44,7 +44,7 @@ const browserNamespace = (f, name) => {
 };
 // The globe (src/globe.js) with d3-geo, which it draws with; the app loads it the first time the globe opens.
 const globeJs = () => [read("node_modules/d3-array/dist/d3-array.min.js"), read("node_modules/d3-geo/dist/d3-geo.min.js"), read("src/globe.js")].join("\n;\n");
-const guideJs = () => [read("node_modules/exifr/dist/lite.umd.js"), read("node_modules/fflate/umd/index.js"), read("src/exif.js").replace(/^export /gm, ""), read("scripts/sidecars.mjs").replace(/^export /gm, ""), browserNamespace("scripts/likeness.mjs", "Likeness"), read("src/guide.js"), read("src/editor.js"), browserModule("scripts/export-files.mjs"), read("src/export.js"), read("src/journal.js")].join("\n;\n");
+const guideJs = () => [read("node_modules/exifr/dist/lite.umd.js"), read("node_modules/fflate/umd/index.js"), read("src/exif.js").replace(/^export /gm, ""), read("scripts/sidecars.mjs").replace(/^export /gm, ""), browserNamespace("scripts/likeness.mjs", "Likeness"), read("src/guide.js"), read("src/editor.js"), browserNamespace("scripts/photo-filter.mjs", "PhotoFilter"), read("src/photos.js"), browserModule("scripts/export-files.mjs"), read("src/export.js"), read("src/journal.js")].join("\n;\n");
 // The one-file build carries its fonts inside it (public/_gate/fonts.css with each file as a data: address).
 const fontsInline = () => read("public/_gate/fonts.css").replace(/url\("(fonts\/[\w-]+\.woff2)"\)/g, (_, f) => `url("data:font/woff2;base64,${readFileSync(join(root, "public/_gate", f)).toString("base64")}")`);
 const styles = ["central-ui/fonts.css", "central-ui/central-ui.css", "central-ui/app.css", "central-ui/base.css", "src/app.css"];
