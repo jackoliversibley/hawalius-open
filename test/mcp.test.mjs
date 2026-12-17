@@ -322,7 +322,7 @@ test("admins manage people, codes and trip access through MCP; others don't see 
   assert.ok(names.includes("list_people") && names.includes("set_trip_access"));
   const added = (await tool(call, access_token, "add_person", { email: "Pat@Example.com" })).structuredContent;
   assert.equal((await store.get(added.person_id)).name, ""); // they choose their own name
-  assert.match(added.code, /^[a-z]+-[a-z]+-\d{4}$/);
+  assert.match(added.code, /^[a-z]+-[a-z]+-[a-z]+-\d{4}$/);
   assert.equal((await store.byHash(await hashCode(SECRET, added.code))).id, added.person_id);
   await tool(call, access_token, "set_trip_access", { person_id: added.person_id, trip_id: "new-zealand", role: "viewer" });
   const onTrip = (await tool(call, access_token, "list_trip_people", { trip_id: "new-zealand" })).structuredContent;
@@ -350,7 +350,7 @@ test("a trip admin chooses who is on their trip by email, and nothing else", asy
   assert.ok(names.includes("set_trip_access") && !names.includes("list_people"));
   // Someone new gets a code, shown once; their name waits for them.
   const r = (await tool(call, access_token, "set_trip_access", { trip_id: "new-zealand", email: "new@example.com", role: "collaborator" })).structuredContent;
-  assert.match(r.new_login_code, /^[a-z]+-[a-z]+-\d{4}$/);
+  assert.match(r.new_login_code, /^[a-z]+-[a-z]+-[a-z]+-\d{4}$/);
   const p = await store.byEmail("new@example.com");
   assert.equal(p.name, "");
   assert.deepEqual(await store.grantsFor(p.id), { "new-zealand": "edit" });
@@ -452,4 +452,9 @@ test("Claude finds bursts by their fingerprints and keeps the best, hiding the r
   assert.deepEqual(kept.structuredContent.hidden, ["photos/burst-trip/b1.jpg"]);
   assert.deepEqual(rec().photos.filter((p) => p.hidden).map((p) => p.src), ["photos/burst-trip/b1.jpg"]);
   assert.equal(rec().photos.length, 4, "nothing is deleted");
+});
+
+test("the MCP server reports the same version as package.json", async () => {
+  const { readFileSync } = await import("node:fs");
+  assert.ok(readFileSync("worker/mcp/server.js", "utf8").includes(`version: "${JSON.parse(readFileSync("package.json", "utf8")).version}"`));
 });

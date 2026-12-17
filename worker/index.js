@@ -172,13 +172,14 @@ export async function api(request, env, url, user, deps) {
     if (sig) applyBest(trip, trip.photos, sig);
     return exportResponse(request, env, trip, url);
   }
-  // A trip's best-photo signals and faces (worker/signals.js), for its admins: Edit trip > Best photos.
-  if (parts[0] === "trips" && ID.test(id || "") && parts[2] === "signals" && method === "GET") {
+  // A trip's best-photo signals and faces (worker/signals.js), and fixes to who is in which photo, for its admins:
+  // Edit trip > Best photos and Photos > People.
+  if (parts[0] === "trips" && ID.test(id || "") && parts[2] === "signals" && (method === "GET" || method === "PUT")) {
     const rec = await record(env, id);
     const owner = ownerOf(id, rec);
     if (!owner || !can(id, owner)) return json({ error: "No such trip" }, 404);
     if ((await tripRoles(env, user, deps))(id, owner) !== "admin") return json({ error: "Only the trip's admins can see who is in its photos" }, 403);
-    return signalsApi(env, id, parts.slice(3), json);
+    return signalsApi(env, id, parts.slice(3), json, request);
   }
   if (parts[0] === "trips" && ID.test(id || "")) {
     const old = await record(env, id);
@@ -247,8 +248,8 @@ export async function api(request, env, url, user, deps) {
 // Sent with every answer: never framed by another site, no type sniffing, no full addresses leaked to other sites.
 // The app's pages also get a Content Security Policy that only runs the site's own scripts (the gate's pages and the
 // shared photo pages set a stricter one of their own).
-const APP_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; "
-  + "connect-src 'self' https:; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; "
+const APP_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
+  + "connect-src 'self' https:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; "
   + "form-action 'self'; frame-ancestors 'none'";
 export function secure(res) {
   if (!res || res.status === 101) return res;

@@ -1,4 +1,2 @@
-/* Geist and Geist Mono (SIL Open Font Licence). Quickest route: Google Fonts.
-   For apps behind a strict content-security policy, self-host instead: `npm i geist` and point
-   @font-face at node_modules/geist/dist/fonts, or copy the woff2 files into the app. */
-@import url("https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap");
+/* Geist and Geist Mono (SIL Open Font Licence) ship with the app: public/_gate/fonts.css and public/_gate/fonts/.
+   Every page links that file, so nothing is fetched from a font service. */

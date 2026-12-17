@@ -7,6 +7,7 @@ import { MemoryStore } from "../worker/gate/store.js";
 import { cleanUp, markDeleted } from "../worker/cleanup.js";
 import { bestScore, bestOf, applyBest, BEST_DEFAULTS, rank, groups, keepBest } from "../scripts/likeness.mjs";
 import { validate } from "../scripts/validate.mjs";
+import { withEdits, checkEdits, mergedInto, newPerson } from "../scripts/faces.mjs";
 
 test("bestScore mixes the scores it has by weight, and falls back to the quality score", () => {
   assert.equal(bestScore({ score: 70 }, null), 70);
@@ -117,7 +118,7 @@ test("Only the trip's admins get its signals and faces", async () => {
   for (const who of ["owner", "partner"]) {
     const r = await as(who)("GET", "/api/trips/walk/signals");
     assert.equal(r.status, 200, who);
-    assert.deepEqual(r.body.people, [{ id: "p1", photos: 12 }]);
+    assert.deepEqual(r.body.people, [{ id: "p1", photos: 1, face: "p1" }]); // counted in this trip's photos
     assert.deepEqual(r.body.photos["photos/walk/b.jpg"].people, ["p1"]);
     const f = await as(who)("GET", "/api/trips/walk/signals/people/p1.jpg");
     assert.equal(f.status, 200, who);
@@ -149,4 +150,91 @@ test("Clearing away a deleted trip deletes its signals and faces", async () => {
   await cleanUp({ MEDIA }, 10 * 864e5);
   assert.equal(MEDIA.m.has("signals/walk.json"), false);
   assert.equal(MEDIA.m.has("signals/walk/people/p1.jpg"), false);
+});
+
+test("withEdits puts a trip admin's fixes on top of what the Mac found", () => {
+  const sig = { people: [{ id: "p1", photos: 3 }, { id: "p2", photos: 2 }, { id: "p3", photos: 2 }], photos: {
+    a: { apple: 50, people: ["p1", "p2"], face: 0.1 }, b: { people: ["p2"], face: 0.05 }, c: { people: ["p3"], face: 0.2 }, d: { apple: 10 } } };
+  const out = withEdits(sig, { names: { p1: "Mum", n1: "Grandad" }, merged: { p3: "p2" }, not: { a: ["p2"] }, add: { d: ["n1"], b: ["p1"] }, made: ["n1"] });
+  assert.deepEqual(out.photos.a.people, ["p1"]); // not p2 in a
+  assert.deepEqual(out.photos.b.people.sort(), ["p1", "p2"]);
+  assert.deepEqual(out.photos.c.people, ["p2"]); // p3 is p2
+  assert.deepEqual(out.photos.d, { apple: 10, people: ["n1"], face: 0.02 }); // tagged by hand: a middling face
+  const by = Object.fromEntries(out.people.map((x) => [x.id, x]));
+  assert.deepEqual(by.p1, { id: "p1", name: "Mum", photos: 2, face: "p1" });
+  assert.deepEqual(by.p2, { id: "p2", photos: 2, face: "p2" });
+  assert.deepEqual(by.n1, { id: "n1", name: "Grandad", photos: 1, face: null });
+  assert.equal(by.p3, undefined);
+  assert.deepEqual(out.merged, { p3: "p2" });
+  // The signals themselves are untouched
+  assert.deepEqual(sig.photos.a.people, ["p1", "p2"]);
+  // No edits: the same people, counted
+  assert.deepEqual(withEdits(sig, null).people.map((x) => x.id).sort(), ["p1", "p2", "p3"]);
+});
+
+test("Merges follow a chain and never loop; new people get the next free id", () => {
+  assert.equal(mergedInto({ a: "b", b: "c" }, "a"), "c");
+  assert.equal(mergedInto({ a: "b", b: "a" }, "a"), "a");
+  assert.equal(mergedInto({}, "a"), "a");
+  assert.equal(newPerson({ made: ["n1", "n3"] }), "n2");
+  assert.equal(newPerson(null, ["n1"]), "n2");
+});
+
+test("checkEdits refuses what isn't a fix", () => {
+  assert.deepEqual(checkEdits({ names: { p1: "Mum" }, merged: { p2: "p1" }, not: { "photos/t/a.jpg": ["p1"] }, add: {}, made: ["n1"] }), []);
+  for (const bad of [null, [], { names: { "P 1": "x" } }, { names: { p1: "x".repeat(61) } }, { names: { p1: "a\u0000b" } }, { merged: { p1: "p1" } },
+    { not: { "../x": ["p1"] } }, { add: { "photos/t/a.jpg": "p1" } }, { made: ["N1"] }]) assert.ok(checkEdits(bad).length, JSON.stringify(bad));
+});
+
+test("Trip admins fix who is in which photo; the fixes change the best photos and survive new signals", async () => {
+  const { as, MEDIA } = await setup();
+  const bestNow = async () => Object.fromEntries((await as("viewer")("GET", "/api/trips")).body[0].photos.map((p) => [p.src, p.best]));
+  const before = await bestNow();
+  // a: nobody; b: p1. Trip counts p1 (bestOf.who). Tag p1 in a, and say b isn't them.
+  const put = (who, edits) => as(who)("PUT", "/api/trips/walk/signals/edits", edits);
+  for (const [who, status] of [["collab", 403], ["viewer", 403], ["stranger", 404]]) assert.equal((await put(who, { names: { p1: "Mum" } })).status, status, who);
+  assert.equal((await put("owner", { names: { "bad id": "x" } })).status, 400);
+  const r = await put("partner", { names: { p1: "Mum" }, add: { "photos/walk/a.jpg": ["p1"] }, not: { "photos/walk/b.jpg": ["p1"] } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.people, [{ id: "p1", name: "Mum", photos: 1, face: "p1" }]);
+  assert.deepEqual(r.body.photos["photos/walk/a.jpg"].people, ["p1"]);
+  assert.equal(r.body.photos["photos/walk/b.jpg"]?.people, undefined);
+  assert.deepEqual(r.body.edits.names, { p1: "Mum" });
+  // The trip's best photos follow: a now has Mum in it, b doesn't
+  const after = await bestNow();
+  assert.ok(after["photos/walk/a.jpg"] > before["photos/walk/a.jpg"]);
+  assert.ok(after["photos/walk/b.jpg"] < before["photos/walk/b.jpg"]);
+  // New signals from the Mac keep the fixes
+  MEDIA.m.set("signals/walk.json", new TextEncoder().encode(JSON.stringify({ people: [{ id: "p1", photos: 5 }], photos: { "photos/walk/b.jpg": { people: ["p1"], face: 0.2 } } })));
+  const again = (await as("owner")("GET", "/api/trips/walk/signals")).body;
+  assert.equal(again.photos["photos/walk/b.jpg"]?.people, undefined);
+  assert.equal(again.people[0].name, "Mum");
+  // A merge: someone chosen to count before still counts as who they were merged into
+  const m = await put("owner", { names: { p1: "Mum" }, merged: { p1: "n1" }, made: ["n1"], add: { "photos/walk/b.jpg": ["n1"] } });
+  assert.equal(m.status, 200, JSON.stringify(m.body));
+  assert.deepEqual(m.body.photos["photos/walk/b.jpg"].people, ["n1"]);
+  assert.deepEqual(m.body.people.map((x) => [x.id, x.name, x.face]), [["n1", "Mum", "p1"]]); // their name and face come along
+});
+
+test("A trip with no signals can still have people tagged by hand", async () => {
+  const { as, MEDIA } = await setup();
+  MEDIA.m.delete("signals/walk.json");
+  assert.deepEqual((await as("owner")("GET", "/api/trips/walk/signals")).body.people, []);
+  const r = await as("owner")("PUT", "/api/trips/walk/signals/edits", { names: { n1: "Robin" }, made: ["n1"], add: { "photos/walk/b.jpg": ["n1"] } });
+  assert.deepEqual(r.body.people, [{ id: "n1", name: "Robin", photos: 1, face: null }]);
+});
+
+test("Dismissed people aren't anyone: kept apart in each photo, not counted, and back again when brought back", () => {
+  const sig = { people: [{ id: "p1", photos: 2 }, { id: "p2", photos: 4 }], photos: { a: { people: ["p1", "p2"], face: 0.1 }, b: { people: ["p2"], face: 0.2 } } };
+  const out = withEdits(sig, { dismissed: ["p2"], min: 5 });
+  assert.deepEqual(out.photos.a, { people: ["p1"], face: 0.1, dismissed: ["p2"] });
+  assert.deepEqual(out.photos.b, { dismissed: ["p2"] }); // nobody left who counts, so no face points either
+  assert.deepEqual(out.people.find((x) => x.id === "p2"), { id: "p2", photos: 2, face: "p2", dismissed: true });
+  assert.equal(out.min, 5);
+  assert.equal(withEdits(sig, null).min, 3);
+  // Brought back: as before
+  assert.deepEqual(withEdits(sig, { dismissed: [] }).photos.b, { people: ["p2"], face: 0.2 });
+  // Validation
+  assert.deepEqual(checkEdits({ dismissed: ["p2"], min: 4 }), []);
+  for (const bad of [{ dismissed: "p2" }, { min: 0 }, { min: 51 }, { min: 2.5 }]) assert.ok(checkEdits(bad).length, JSON.stringify(bad));
 });

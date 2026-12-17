@@ -385,6 +385,8 @@
 
   addEventListener("resize", () => { if (!$("globe").hidden) layout(); });
   $("globe-close").addEventListener("click", close);
+  // Every photo of every trip, in the Photo manager (src/photos.js); its Globe button comes back here.
+  $("globe-photos").addEventListener("click", () => { close(); window.TM.openPhotos?.({ trips: null, back: { from: "globe", trip: K.trip?.id, idx: -1 } }); });
   $("globe").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); editing ? setEditing(false) : tl ? stopTimeline() : close(); } });
   $("globe-shade").addEventListener("click", () => { shade = !shade; store("tm-globe-shade", shade ? "on" : "off"); summary(); if (!shade) setEditing(false); });
   $("globe-edit").addEventListener("click", () => { stopTimeline(); setEditing(!editing); });

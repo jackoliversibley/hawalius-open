@@ -13,8 +13,8 @@ and stores them as signals/<trip id>.json in R2, with one face of each person (s
 apart from the trip. The site mixes them into each photo's best-of score by the trip's own weights (Edit trip >
 Best photos, scripts/likeness.mjs bestScore). Only the trip's admins ever see the signals or the faces.
 
-The image model and faces are Immich's machine-learning server (SigLIP 2 and InsightFace's buffalo_l), run locally
-in Docker. buffalo_l is free for non-commercial use only. Start it once (it downloads about 2.6 GB of models):
+The image model is SigLIP 2 (Apache 2.0), served by Immich's machine-learning server, run locally in Docker. Start it
+once (it downloads about 1.5 GB):
 
   docker run -d --name hawalius-ml -p 127.0.0.1:3003:3003 -v hawalius-ml-cache:/cache \\
     ghcr.io/immich-app/immich-machine-learning:release
@@ -22,23 +22,28 @@ in Docker. buffalo_l is free for non-commercial use only. Start it once (it down
 Then, on Cloudflare with your wrangler login (npx wrangler login, and CLOUDFLARE_ACCOUNT_ID if it sees several
 accounts), or with --server to use your own server's storage (the folder or S3 store in .env, as npm start uses):
 
-  python3 -m venv .venv && .venv/bin/pip install osxphotos numpy requests pillow pillow-heif scikit-learn
+  python3 -m venv .venv && .venv/bin/pip install osxphotos numpy requests pillow pillow-heif scikit-learn opencv-python-headless
   .venv/bin/python scripts/tag-photos.py highlands-2024 another-trip
   .venv/bin/python scripts/tag-photos.py highlands-2024 --dry-run    # works it all out, uploads nothing
 
+Faces are found and told apart with OpenCV's YuNet (MIT) and SFace (Apache 2.0), both free for any use, including
+commercial. The two small model files (about 40 MB) are downloaded into --data the first time.
+
 Faces are remembered in --data (default ~/.hawalius-faces, outside the repository, never committed): the face
-embeddings, so the same person keeps the same id on every trip. Delete that folder to forget them. The Photos library
-is only read. About 7 photos a second on an M-series Mac.
+embeddings, so the same person keeps the same id on every trip. Delete that folder to forget them. Names and fixes
+made in Edit trip > Photos > People are kept on the site and survive running this again; people merged there are
+merged here too, and a name given on one trip is shown on the others this run covers. The Photos library is only
+read. About 7 photos a second on an M-series Mac.
 """
 import argparse, io, json, math, os, re, subprocess, sys, tempfile, time
 from datetime import datetime
 
 try:
-    import numpy as np, requests, osxphotos
+    import numpy as np, requests, osxphotos, cv2
     from PIL import Image, ImageOps
     from sklearn.cluster import DBSCAN
 except ImportError as e:
-    sys.exit(f"Needs {e.name}: .venv/bin/pip install osxphotos numpy requests pillow pillow-heif scikit-learn")
+    sys.exit(f"Needs {e.name}: .venv/bin/pip install osxphotos numpy requests pillow pillow-heif scikit-learn opencv-python-headless")
 try:
     from pillow_heif import register_heif_opener
     register_heif_opener()
@@ -47,8 +52,14 @@ except ImportError:
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLIP = "ViT-B-16-SigLIP2__webli"
-FACES = "buffalo_l"
-SAME_PERSON = 0.5   # cosine distance between two faces of one person (Immich's default)
+# OpenCV's face models (github.com/opencv/opencv_zoo): YuNet finds faces, SFace says whose they are.
+FACE_MODELS = {
+    "yunet": "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+    "sface": "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx",
+}
+FACE_MODEL = "sface-2021dec"  # stored with the remembered faces: other models' faces can't be compared with these
+SAME_PERSON = 0.6   # cosine distance between two faces of one person (SFace's own threshold is about 0.64)
+MIN_FACE = 32       # pixels across: smaller faces are too blurry to tell apart
 MIN_FACES = 3       # faces before a group becomes a person
 TAGS = """beach; the sea; a lake; a river; a waterfall; a fjord; mountains; snowy mountains; a glacier; a forest; a field;
 a meadow with flowers; a valley; a cliff; a desert; a sunset; a sunrise; a night sky; city lights at night; a rainbow;
@@ -128,14 +139,49 @@ class ML:
     def image(self, img):
         b = io.BytesIO()
         img.save(b, "JPEG", quality=90)
-        entries = {"clip": {"visual": {"modelName": CLIP}}, "facial-recognition": {"detection": {"modelName": FACES, "options": {"minScore": 0.7}}, "recognition": {"modelName": FACES}}}
+        entries = {"clip": {"visual": {"modelName": CLIP}}}
         r = requests.post(self.url + "/predict", data={"entries": json.dumps(entries)}, files={"image": ("p.jpg", b.getvalue())}, timeout=120).json()
-        faces = [dict(box=f["boundingBox"], score=f["score"], emb=parse(f["embedding"])) for f in r.get("facial-recognition", [])]
-        return parse(r["clip"]), faces
+        return parse(r["clip"])
 
     def text(self, s):
         r = requests.post(self.url + "/predict", data={"entries": json.dumps({"clip": {"textual": {"modelName": CLIP}}}), "text": s}, timeout=60).json()
         return parse(r["clip"])
+
+
+class Faces:
+    """Faces in a photo, each with its box, how sure the finder is and a 128-number fingerprint (SFace)."""
+
+    def __init__(self, folder):
+        models = os.path.join(folder, "models")
+        os.makedirs(models, exist_ok=True)
+        paths = {}
+        for k, url in FACE_MODELS.items():
+            path = paths[k] = os.path.join(models, os.path.basename(url))
+            if not os.path.exists(path):
+                print(f"Downloading {os.path.basename(url)}...")
+                r = requests.get(url, timeout=300)
+                r.raise_for_status()
+                if len(r.content) < 100_000:
+                    sys.exit(f"Couldn't download {url}: got {len(r.content)} bytes")
+                with open(path + ".part", "wb") as fh:
+                    fh.write(r.content)
+                os.replace(path + ".part", path)
+        self.find = cv2.FaceDetectorYN.create(paths["yunet"], "", (320, 320), 0.8, 0.3, 5000)
+        self.tell = cv2.FaceRecognizerSF.create(paths["sface"], "")
+
+    def __call__(self, img):
+        bgr = cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
+        h, w = bgr.shape[:2]
+        self.find.setInputSize((w, h))
+        _, found = self.find.detect(bgr)
+        out = []
+        for f in found if found is not None else []:
+            x, y, fw, fh = (float(v) for v in f[:4])
+            if min(fw, fh) < MIN_FACE:
+                continue
+            emb = self.tell.feature(self.tell.alignCrop(bgr, f)).flatten()
+            out.append(dict(box=dict(x1=max(0.0, x), y1=max(0.0, y), x2=min(float(w), x + fw), y2=min(float(h), y + fh)), score=float(f[-1]), emb=emb))
+        return out
 
 
 def photos_of(rec):
@@ -217,14 +263,33 @@ class People:
         os.makedirs(folder, exist_ok=True)
         os.chmod(folder, 0o700)
         self.file = os.path.join(folder, "people.npz")
+        self.names = {}
+        names = os.path.join(folder, "names.json")
+        if os.path.exists(names):
+            self.names = json.load(open(names))
+        self.emb, self.who = np.zeros((0, 128), np.float32), []
         if os.path.exists(self.file):
             z = np.load(self.file, allow_pickle=False)
-            self.emb, self.who = z["emb"], list(z["who"])
-        else:
-            self.emb, self.who = np.zeros((0, 512), np.float32), []
+            if "model" in z.files and str(z["model"]) == FACE_MODEL:
+                self.emb, self.who = z["emb"], list(z["who"])
+            elif len(z["who"]):
+                # Faces from another model (buffalo_l before Dec 2026) can't be compared: start again, keep the old file.
+                os.replace(self.file, os.path.join(folder, "people-old-model.npz"))
+                print("Remembered faces came from an older face model: starting again (kept as people-old-model.npz).")
+                print("People get new ids, so names and fixes made on the site for the old ids won't match.")
 
     def save(self):
-        np.savez(self.file, emb=self.emb, who=np.array(self.who, dtype="U16"))
+        np.savez(self.file, emb=self.emb, who=np.array(self.who, dtype="U16"), model=np.array(FACE_MODEL))
+        with open(os.path.join(self.folder, "names.json"), "w") as fh:
+            json.dump(self.names, fh)
+
+    def learn(self, edits):
+        """A trip's fixes from the site: people merged there become one here, and names are remembered for every trip."""
+        for a, b in (edits.get("merged") or {}).items():
+            self.who = [b if w == a else w for w in self.who]
+        for pid, name in (edits.get("names") or {}).items():
+            if pid.startswith("p") and name:
+                self.names[pid] = name
 
     def assign(self, embs):
         """Person id (or "") for each new face; new people are made from faces that group together."""
@@ -262,9 +327,13 @@ class People:
         return ids
 
 
-def run(args, trip_id, db, idx, ml, text, people):
+def run(args, trip_id, db, idx, ml, faces_in, text, people):
     t0 = time.time()
     rec = json.loads(r2_get(args, f"trips/{trip_id}.json"))
+    try:
+        people.learn(json.loads(r2_get(args, f"signals/{trip_id}/edits.json")))
+    except Exception:
+        pass  # no fixes yet
     photos = photos_of(rec)
     print(f"{trip_id}: {len(photos)} photos")
     rows, crops = [], {}
@@ -275,7 +344,7 @@ def run(args, trip_id, db, idx, ml, text, people):
         except Exception as e:
             print(f"  skipped {photo['src']}: {e}")
             continue
-        clip, faces = ml.image(img)
+        clip, faces = ml.image(img), faces_in(img)
         score = getattr(lp, "score", None) if lp is not None else None
         rows.append(dict(src=photo["src"], img_size=img.size, clip=clip, faces=faces,
                          apple=(score.overall if score and score.overall else None), favourite=bool(lp is not None and lp.favorite),
@@ -333,7 +402,7 @@ def run(args, trip_id, db, idx, ml, text, people):
                 crops[f["pid"]] = (size, f)
     people.save()
     sigs = {"format": "hawalius-signals", "made": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "people": sorted([{"id": p, "photos": len(count[p])} for p in recur], key=lambda x: -x["photos"]), "photos": out}
+            "people": sorted([{"id": p, "photos": len(count[p]), **({"name": people.names[p]} if p in people.names else {})} for p in recur], key=lambda x: -x["photos"]), "photos": out}
     local = os.path.join(args.data, f"{trip_id}.signals.json")
     with open(local, "w") as fh:
         json.dump(sigs, fh)
@@ -352,13 +421,14 @@ def run(args, trip_id, db, idx, ml, text, people):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("trips", nargs="+", help="trip ids, as in the site's addresses")
-    ap.add_argument("--ml", default="http://127.0.0.1:3003", help="Immich machine-learning server")
+    ap.add_argument("--ml", default="http://127.0.0.1:3003", help="Immich machine-learning server (the image model)")
     ap.add_argument("--data", default=os.path.expanduser("~/.hawalius-faces"), help="where faces are remembered (private)")
     ap.add_argument("--library", help="Photos library (default: the system library)")
     ap.add_argument("--server", action="store_true", help="read and write your own server's storage (.env) instead of Cloudflare R2")
     ap.add_argument("--dry-run", action="store_true", help="work it out and save it in --data, but upload nothing")
     args = ap.parse_args()
     ml = ML(args.ml)
+    faces_in = Faces(args.data)
     text = {"tags": unit([ml.text(f"a photo of {t}") for t in TAGS]), "quality": unit([ml.text(x) for x in GOOD + BAD])}
     db = osxphotos.PhotosDB(dbfile=args.library) if args.library else osxphotos.PhotosDB()
     idx = library_index(db)
@@ -366,7 +436,7 @@ def main():
     for t in args.trips:
         if not re.fullmatch(r"[a-z0-9-]{1,80}", t):
             sys.exit(f"{t} isn't a trip id")
-        run(args, t, db, idx, ml, text, people)
+        run(args, t, db, idx, ml, faces_in, text, people)
 
 
 if __name__ == "__main__":

@@ -270,6 +270,8 @@ export const rank = (p) => p?.best ?? p?.score ?? -1;
 export function applyBest(trip, photos, signals) {
   if (!signals?.photos) return trip;
   const set = bestOf(trip);
+  // Someone chosen before they were merged into another person (scripts/faces.mjs) still counts, as that person.
+  if (signals.merged && set.who.length) set.who = [...new Set(set.who.map((x) => signals.merged[x] || x))];
   for (const p of [...(photos || []), ...(trip?.stops || []).flatMap((s) => s.photos || [])]) {
     if (!p?.src) continue;
     const b = bestScore(p, signals.photos[p.src], set);

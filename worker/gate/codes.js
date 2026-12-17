@@ -26,7 +26,9 @@ export function sameText(a, b) {
   return diff === 0;
 }
 
-// Easy to read out over the phone: two words and four digits, about 37 bits. Wrong guesses are rate limited.
+// Easy to read out over the phone: three words and four digits, about 34 bits (119 x 119 x 119 x 10,000). Wrong
+// guesses are limited per network and, across the whole site, by a brake (gate.js), so guessing one stays out of
+// reach even for someone with many addresses. Older two-word codes keep working.
 const WORDS = (
   'acorn alpine amber anchor apple arch aspen atlas autumn badger basil beacon birch bison bluff bramble breeze brook ' +
   'cactus canyon cedar cherry cider clover cobalt comet coral cove crane creek cypress dahlia delta dune eagle ember ' +
@@ -38,10 +40,10 @@ const WORDS = (
 ).split(' ');
 
 export function generateCode() {
-  const n = new Uint32Array(3);
+  const n = new Uint32Array(4);
   crypto.getRandomValues(n);
-  const digits = String(n[2] % 10000).padStart(4, '0');
-  return `${WORDS[n[0] % WORDS.length]}-${WORDS[n[1] % WORDS.length]}-${digits}`;
+  const digits = String(n[3] % 10000).padStart(4, '0');
+  return `${WORDS[n[0] % WORDS.length]}-${WORDS[n[1] % WORDS.length]}-${WORDS[n[2] % WORDS.length]}-${digits}`;
 }
 
 // A short random id for a code's row: it goes in the session cookie and to the apps as the user's id.

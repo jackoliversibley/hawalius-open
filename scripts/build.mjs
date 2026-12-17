@@ -44,7 +44,9 @@ const browserNamespace = (f, name) => {
 };
 // The globe (src/globe.js) with d3-geo, which it draws with; the app loads it the first time the globe opens.
 const globeJs = () => [read("node_modules/d3-array/dist/d3-array.min.js"), read("node_modules/d3-geo/dist/d3-geo.min.js"), read("src/globe.js")].join("\n;\n");
-const guideJs = () => [read("node_modules/exifr/dist/lite.umd.js"), read("node_modules/fflate/umd/index.js"), read("src/exif.js").replace(/^export /gm, ""), read("scripts/sidecars.mjs").replace(/^export /gm, ""), browserNamespace("scripts/likeness.mjs", "Likeness"), read("src/guide.js"), read("src/editor.js"), browserModule("scripts/export-files.mjs"), read("src/export.js"), read("src/journal.js")].join("\n;\n");
+const guideJs = () => [read("node_modules/exifr/dist/lite.umd.js"), read("node_modules/fflate/umd/index.js"), read("src/exif.js").replace(/^export /gm, ""), read("scripts/sidecars.mjs").replace(/^export /gm, ""), browserNamespace("scripts/likeness.mjs", "Likeness"), read("src/guide.js"), read("src/editor.js"), browserNamespace("scripts/photo-filter.mjs", "PhotoFilter"), read("src/photos.js"), browserModule("scripts/export-files.mjs"), read("src/export.js"), read("src/journal.js")].join("\n;\n");
+// The one-file build carries its fonts inside it (public/_gate/fonts.css with each file as a data: address).
+const fontsInline = () => read("public/_gate/fonts.css").replace(/url\("(fonts\/[\w-]+\.woff2)"\)/g, (_, f) => `url("data:font/woff2;base64,${readFileSync(join(root, "public/_gate", f)).toString("base64")}")`);
 const styles = ["central-ui/fonts.css", "central-ui/central-ui.css", "central-ui/app.css", "central-ui/base.css", "src/app.css"];
 let html = read("src/index.html");
 
@@ -82,7 +84,7 @@ if (!single) {
   }
   writeFileSync(join(out, "assets/app.js"), read("src/config.js") + "\n" + read("src/vehicles.js") + "\n" + read("src/sections.js").replace(/^export /gm, "") + "\n" + read("scripts/location.mjs").replace(/^export /gm, "") + "\n" + read("scripts/filing.mjs").replace(/^export /gm, "") + "\nwindow.TRAVEL = " + JSON.stringify({ trips: preview ? trips : [], imagery }) + ";\n" + read("src/app.js"));
   html = html
-    .replace("<!--styles-->", '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap">\n<link rel="stylesheet" href="assets/app.css">')
+    .replace("<!--styles-->", '<link rel="stylesheet" href="_gate/fonts.css">\n<link rel="stylesheet" href="assets/app.css">')
     .replace("<!--scripts-->", '<script src="assets/leaflet.js"></script>\n<script src="assets/app.js"></script>\n<script src="assets/guide.js"></script>');
   writeFileSync(join(out, "index.html"), html);
   console.log(`Built ${preview ? "dist-preview" : "dist"}/ with ${trips.length} trips${preview ? `, imagery for ${Object.keys(imagery).length}` : ""}`);
@@ -98,7 +100,7 @@ if (!single) {
   const css = [read(leafletCss), ...styles.map((s) => read(s).replace(/@import url\([^)]*\);?/g, ""))].join("\n");
   const safe = (s) => s.replace(/<\/script/gi, "<\\/script");
   html = html
-    .replace("<!--styles-->", '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap">\n<style>' + css + "</style>")
+    .replace("<!--styles-->", "<style>" + fontsInline() + css + "</style>")
     .replace("<!--scripts-->", () => "<script>" + safe(read(leafletJs)) + "</script>\n<script>" + safe(read("src/config.js") + "\n" + read("src/vehicles.js") + "\n" + read("src/sections.js").replace(/^export /gm, "") + "\n" + read("scripts/location.mjs").replace(/^export /gm, "") + "\nwindow.TRAVEL = " + JSON.stringify({ trips, geo }) + ";\n" + read("src/app.js")) + "</script>\n<script>" + safe(guideJs()) + "</script>\n<script>" + safe(globeJs()) + "</script>");
   mkdirSync(join(root, "dist-single"), { recursive: true });
   writeFileSync(join(root, "dist-single/index.html"), html);

@@ -1,10 +1,14 @@
-# docker compose up -d, then open http://localhost:8787 (put it behind HTTPS before others use it: see README).
+# docker compose up -d, then open http://localhost:8787 on this machine. For anyone else, put an HTTPS proxy in
+# front (README, Host it): sign-in only works over https.
 services:
   hawalius:
     build: .
     restart: unless-stopped
     ports:
-      - "8787:8787"
+      # Only this machine can reach the port, so visitors can't go round your HTTPS proxy (which would also let them
+      # fake the address that sign-in limits count). If the proxy runs on another machine, use "8787:8787" and a
+      # firewall that lets only the proxy in.
+      - "127.0.0.1:8787:8787"
     env_file: .env
     volumes:
       # The database and, unless STORAGE=s3, every photo and trip. A named volume, so the app (which runs as the

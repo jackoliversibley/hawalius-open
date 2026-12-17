@@ -7,7 +7,9 @@ import { join } from "node:path";
 import { SqliteD1 } from "../server/sqlite.mjs";
 import { FsBucket } from "../server/bucket-fs.mjs";
 import { S3Bucket } from "../server/bucket-s3.mjs";
-import { privateAddress } from "../server/safe-fetch.mjs";
+import http from "node:http";
+import { privateAddress, safeFetch, fetchAt, MAX_BYTES } from "../server/safe-fetch.mjs";
+import { bodyLimit, devAllowed } from "../server/node.mjs";
 import { RateLimiter } from "../server/ratelimit.mjs";
 import { D1Store } from "../worker/gate/store.js";
 import { D1OAuthStore } from "../worker/oauth/store.js";
@@ -86,9 +88,42 @@ test("the S3 bucket reads S3's list answers", async () => {
   assert.match(seen[2], /^PUT /);
 });
 
-test("links given to Claude can't reach private addresses", () => {
-  for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "::1", "fd00::1", "::ffff:127.0.0.1", "100.64.0.1"]) assert.ok(privateAddress(ip), ip);
-  for (const ip of ["8.8.8.8", "2606:4700::1111", "172.32.0.1"]) assert.ok(!privateAddress(ip), ip);
+test("links given to Claude can't reach private addresses", async () => {
+  for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "::1", "::", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "100.64.0.1", "192.0.0.8",
+    // IPv4 addresses in IPv6 clothing, as a link's host comes out of new URL(): [::ffff:127.0.0.1] is ::ffff:7f00:1.
+    "::ffff:7f00:1", "::ffff:a9fe:a9fe", "::7f00:1", "64:ff9b::7f00:1", "2002:7f00:1::", "not-an-address"]) assert.ok(privateAddress(ip), ip);
+  for (const ip of ["8.8.8.8", "2606:4700::1111", "172.32.0.1", "::ffff:8.8.8.8", "64:ff9b::808:808"]) assert.ok(!privateAddress(ip), ip);
+  assert.equal(new URL("https://[::ffff:127.0.0.1]/").hostname, "[::ffff:7f00:1]");
+  await assert.rejects(safeFetch("https://[::ffff:127.0.0.1]/"), /public internet/);
+  await assert.rejects(safeFetch("http://127.0.0.1:1/"), /public internet/);
+});
+
+test("a link is fetched from the address that was checked, and a huge answer is dropped", async () => {
+  const server = http.createServer((req, res) => {
+    if (req.url === "/big") { res.writeHead(200); const chunk = Buffer.alloc(1024 * 1024); const more = () => { while (res.write(chunk)); res.once("drain", more); }; res.on("error", () => {}); return more(); }
+    res.writeHead(200, { "content-type": "image/jpeg" }); res.end(`hello ${req.headers.host}`);
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const port = server.address().port, here = { address: "127.0.0.1", family: 4 };
+  // The name doesn't exist: only the address given is used.
+  const res = await fetchAt(new URL(`http://photos.example.invalid:${port}/a.jpg`), here);
+  assert.equal(await res.text(), `hello photos.example.invalid:${port}`);
+  assert.ok(MAX_BYTES < 64 * 1024 * 1024);
+  await assert.rejects(fetchAt(new URL(`http://photos.example.invalid:${port}/big`), here), /Too large/);
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+});
+
+test("uploads are capped, tightly before sign-in, and DEV_USER is off on a server set up for real use", () => {
+  assert.equal(bodyLimit("/"), 1024 * 1024);
+  assert.equal(bodyLimit("/oauth/register"), 1024 * 1024);
+  assert.ok(bodyLimit("/api/photos/a/b.jpg") >= 12 * 1024 * 1024);
+  assert.ok(bodyLimit("/mcp") >= 12 * 1024 * 1024);
+  assert.equal(devAllowed({ DEV_USER: "dev" }), true);
+  assert.equal(devAllowed({ DEV_USER: "dev", NODE_ENV: "production" }), false);
+  assert.equal(devAllowed({ DEV_USER: "dev", TRUST_PROXY: "1" }), false);
+  assert.equal(devAllowed({ DEV_USER: "dev", PUBLIC_URL: "https://trips.example.com" }), false);
+  assert.equal(devAllowed({}), false);
 });
 
 test("the rate limiter allows ten a minute per network", async () => {

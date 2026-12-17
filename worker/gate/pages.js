@@ -4,7 +4,7 @@ import { countryName, FLAG_COUNTRIES, FLAG_NETWORKS } from './signins.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-const CSP = "default-src 'none'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; " +
+const CSP = "default-src 'none'; style-src 'self'; font-src 'self'; " +
   "img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 export const HTML_HEADERS = {
@@ -30,7 +30,7 @@ export function doc(title, body, status = 200) {
 <meta name="color-scheme" content="light dark">
 <title>${esc(title)}</title>
 <link rel="icon" href="/_gate/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&amp;family=Geist+Mono:wght@400..600&amp;display=swap">
+<link rel="stylesheet" href="/_gate/fonts.css">
 <link rel="stylesheet" href="/_gate/ui.css">
 <link rel="stylesheet" href="/_gate/gate.css">
 </head>
@@ -43,11 +43,13 @@ ${body}
 
 /* ---------- the front page ---------- */
 
-export function loginPage({ error = '', next = '', email = '' } = {}, status = 200) {
+// notice: something about the site itself that stops sign-in working (plain http, a proxy not set up), shown first.
+export function loginPage({ error = '', next = '', email = '', notice = '' } = {}, status = 200) {
   return doc('Sign in · Hawalius', `<main class="hw-narrow">
 <header class="ui-page-head">
 <p class="hw-wordmark"><picture><source srcset="/_gate/logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="/_gate/logo.svg" width="28" height="28" alt=""></picture><span>Hawalius</span></p>
 <h1 class="ui-large-title">Sign in</h1>
+${notice ? `<p class="hw-error hw-mt" role="alert">${esc(notice)}</p>` : ''}
 </header>
 <form class="hw-form" method="POST" action="/">
 ${next ? `<input type="hidden" name="next" value="${esc(next)}">` : ''}

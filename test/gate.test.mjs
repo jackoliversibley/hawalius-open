@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { handle } from "../worker/index.js";
-import { safeNext, networkKey } from "../worker/gate/gate.js";
+import { safeNext, networkKey, BRAKE, codesPaused } from "../worker/gate/gate.js";
 import { MemoryStore } from "../worker/gate/store.js";
 import { tripAccess } from "../worker/gate/access.js";
 import { hashCode, normalise, generateCode } from "../worker/gate/codes.js";
@@ -201,7 +201,7 @@ test("the admin creates a code, sees it once, and it works", async () => {
   const { call, store } = setup();
   const admin = cookieOf(await call("/", post({ code: ADMIN })));
   const form = await (await call("/admin/new", { headers: { Cookie: admin } })).text();
-  assert.match(form, /name="code" value="[a-z]+-[a-z]+-\d{4}"/);
+  assert.match(form, /name="code" value="[a-z]+-[a-z]+-[a-z]+-\d{4}"/);
   const res = await call("/admin/new", post({ email: "mum@example.com", code: "Harbour Lantern 77" }, admin));
   assert.equal(res.status, 201);
   assert.match(await res.text(), /Harbour Lantern 77/);
@@ -300,7 +300,7 @@ test("gate helpers", () => {
   assert.equal(safeNext("/a/../b"), "");
   assert.equal(networkKey("1.2.3.4"), "1.2.3.4");
   assert.equal(normalise(" Kiwi-Otter 4821 "), "kiwiotter4821");
-  assert.match(generateCode(), /^[a-z]+-[a-z]+-\d{4}$/);
+  assert.match(generateCode(), /^[a-z]+-[a-z]+-[a-z]+-\d{4}$/);
 });
 
 test("the gate's pages carry no inline scripts or styles (the content-security policy blocks them)", () => {
@@ -408,7 +408,7 @@ test("trip admins choose who is on their trip; collaborators can't", async () =>
   assert.equal((await store.grantsFor("c3"))["sams-walk"], "view");
   const added = await call("/trip/sams-walk/people/add", post({ email: "New@Example.com", level: "edit" }, mum));
   assert.equal(added.status, 201);
-  assert.match(await added.text(), /[a-z]+-[a-z]+-\d{4}/);
+  assert.match(await added.text(), /[a-z]+-[a-z]+-[a-z]+-\d{4}/);
   const nu = await store.byEmail("new@example.com");
   assert.equal(nu.name, "");
   assert.equal((await store.grantsFor(nu.id))["sams-walk"], "edit");
@@ -868,4 +868,32 @@ test("a trip can't name another trip's photos, and a deleted trip's id stays its
   assert.equal((await call("/api/trips/sams-walk", { method: "DELETE", headers: { Cookie: sam } })).status, 200);
   assert.equal((await save(mo, "sams-walk")).status, 409);
   assert.equal((await save(sam, "sams-walk")).status, 200);
+});
+
+test("login codes pause for the whole site after a flood of wrong ones, and passwords and the admin code carry on", async () => {
+  const { call, store } = setup();
+  await addCode(store);
+  const now = Date.now();
+  for (let i = 0; i < BRAKE.wrong - 1; i++) await store.logSignIn({ at: now - 1000, outcome: "wrong", net: `n${i}` });
+  assert.equal(await codesPaused(store), false);
+  assert.equal((await call("/", post({ code: "wrong-wrong-0000" }))).status, 401); // the 300th wrong try
+  assert.equal(await codesPaused(store), true);
+  const res = await call("/", post({ code: "kiwi-otter-4821" }));
+  assert.equal(res.status, 429);
+  assert.match(await res.text(), /login codes are paused/);
+  assert.equal((await call("/", post({ admin: "1", admin_code: ADMIN }))).status, 303);
+  // Old tries fall out of the window and codes work again.
+  for (const e of store.events) e.at = now - (BRAKE.minutes + 1) * 60000;
+  assert.equal((await call("/", post({ code: "kiwi-otter-4821" }))).status, 303);
+});
+
+test("the sign-in page says so when plain http or a proxy would stop sign-in working", async () => {
+  const { env, store } = setup();
+  const at = (base, path, init) => handle(new Request(base + path, init), env, { store });
+  assert.match(await (await at("http://192.168.1.20:8787", "/", { headers: html })).text(), /plain http/);
+  assert.doesNotMatch(await (await at("http://localhost:8787", "/", { headers: html })).text(), /plain http/);
+  assert.doesNotMatch(await (await at(BASE, "/", { headers: html })).text(), /plain http/);
+  const res = await at("http://trips.example.com", "/", { ...post({ admin: "1", admin_code: ADMIN }), headers: { Origin: "https://trips.example.com", "Content-Type": "application/x-www-form-urlencoded" } });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /set PUBLIC_URL/);
 });
