@@ -899,10 +899,15 @@ body.tm-editing-nomap .tm-browse { grid-template-columns: repeat(auto-fill, minm
 
 /* Edit trip > Photos > People (src/editor.js peopleView): a face for each person, round, with their name under it. */
 .tm-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--ui-space-3); margin: var(--ui-space-3) 0 var(--ui-space-6); }
-.tm-person { display: flex; flex-direction: column; align-items: center; gap: var(--ui-space-1); padding: var(--ui-space-3) var(--ui-space-2); border: 0; border-radius: var(--ui-radius-lg); background: transparent; color: var(--ui-ink); font: inherit; cursor: pointer; text-align: center; }
-.tm-person:hover { background: var(--ui-fill); }
-.tm-person:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.tm-person { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.tm-person-open { display: flex; flex-direction: column; align-items: center; gap: var(--ui-space-1); width: 100%; padding: var(--ui-space-3) var(--ui-space-2); border: 0; border-radius: var(--ui-radius-lg); background: transparent; color: var(--ui-ink); font: inherit; cursor: pointer; text-align: center; }
+.tm-person-open:hover { background: var(--ui-fill); }
+.tm-person-open:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
 .tm-person .ui-secondary { font-size: var(--ui-type-footnote-size); }
+.tm-person-act { min-height: 32px; font-size: var(--ui-type-footnote-size); }
+.tm-people-min { margin: 0 var(--ui-space-1); }
+.tm-people-gone > summary { cursor: pointer; list-style: revert; }
+.tm-people-gone .tm-face { opacity: .6; }
 .tm-person-name { font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tm-face { width: 72px; height: 72px; border-radius: 50%; overflow: hidden; background: var(--ui-fill); display: grid; place-items: center; flex: none; }
 .tm-face img, .tm-best-person img { width: 100%; height: 100%; object-fit: cover; display: block; }

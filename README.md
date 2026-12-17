@@ -271,6 +271,11 @@ someone to give them a name, look through their photos, tick any that aren't the
 and pick them (or **New person**) under **Tag person**. **Add a person** makes someone to tag by hand, so a trip that
 never ran the Mac script can have people too. The lightbox lists who is in each photo.
 
+People you have named or added are listed first. The rest are **Suggestions**, shown only when they are in at least as
+many photos as the **In at least** slider says (3 to start, kept for the trip). **Dismiss** anyone you don't want to
+tag: they aren't suggested again and don't count towards the best photos. **Dismissed**, at the bottom, lists them, and
+**Bring back** (or naming or tagging them) undoes it.
+
 The fixes are kept apart from what the Mac found, in `signals/<trip id>/edits.json` ([`scripts/faces.mjs`](scripts/faces.mjs)),
 and laid on top of it each time, so running the script again keeps them. The script reads them back too: people merged
 on the site are merged in its memory, and names given on one trip show on every trip it covers. The best photos follow
