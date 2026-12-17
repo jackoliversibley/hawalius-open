@@ -57,6 +57,12 @@ function rebest() { if (e?.signals) Likeness.applyBest(e.trip, e.photos, e.signa
 const peopleOf = () => e.signals?.people || [];
 const personById = (id) => peopleOf().find((x) => x.id === id);
 const peopleIn = (p) => e.signals?.photos?.[p.src]?.people || [];
+const dismissedIn = (p) => e.signals?.photos?.[p.src]?.dismissed || [];
+const minPhotos = () => e.signals?.min || 3;
+// Who to show: people who are named or were added by hand, and suggestions found in at least minPhotos() photos.
+const confirmed = (x) => !x.dismissed && (x.name || e.signals?.edits?.made?.includes(x.id));
+const suggested = (x) => !x.dismissed && !confirmed(x) && x.photos >= minPhotos();
+const shownPeople = () => peopleOf().filter((x) => confirmed(x) || suggested(x));
 const personName = (x) => x?.name || "Unnamed";
 const initials = (x) => (x?.name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
 const avatar = (x) => x?.face
@@ -71,7 +77,7 @@ function nextPersonId() {
 // Changes the fixes, saves them, and takes the trip's people and best photos from the answer.
 async function faceEdit(fn, done) {
   const ed = e, cur = ed.signals?.edits || {};
-  const edits = { names: { ...cur.names }, merged: { ...cur.merged }, not: structuredClone(cur.not || {}), add: structuredClone(cur.add || {}), made: [...(cur.made || [])] };
+  const edits = { names: { ...cur.names }, merged: { ...cur.merged }, not: structuredClone(cur.not || {}), add: structuredClone(cur.add || {}), made: [...(cur.made || [])], dismissed: [...(cur.dismissed || [])], ...(cur.min ? { min: cur.min } : {}) };
   fn(edits);
   ed.facesBusy = true;
   const r = await fetch(`api/trips/${encodeURIComponent(ed.trip.id)}/signals/edits`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(edits) }).catch(() => null);
@@ -87,6 +93,7 @@ async function faceEdit(fn, done) {
 // Tag or untag someone in some photos.
 function tagPeople(photos, id, on) {
   return faceEdit((x) => {
+    if (on) x.dismissed = x.dismissed.filter((d) => d !== id);
     for (const p of photos) {
       const add = new Set(x.add[p.src] || []), not = new Set(x.not[p.src] || []);
       if (on) { not.delete(id); if (!peopleIn(p).includes(id)) add.add(id); } else { add.delete(id); not.add(id); }
@@ -96,19 +103,32 @@ function tagPeople(photos, id, on) {
   });
 }
 function peopleView() {
-  const list = peopleOf();
-  const card = (x) => `<button class="tm-person" data-person="${esc(x.id)}"><span class="tm-face">${avatar(x)}</span><span class="tm-person-name">${esc(personName(x))}</span><span class="ui-secondary">${x.photos} ${x.photos === 1 ? "photo" : "photos"}</span></button>`;
-  return `<p class="tm-hint">${list.length ? "Everyone found in this trip's photos, most photos first. Open someone to name them, look through their photos, take out a wrong match or merge them with someone else." : e.signals?.made ? "Nobody turns up often enough in this trip's photos to count as a person yet." : "Nobody has been found in this trip's photos yet. Run scripts/tag-photos.py on a Mac to find faces, or add people yourself and tag their photos."} To tag someone who was missed, tick their photos anywhere in Photos and choose them under Tag person.</p>
-    <div class="tm-people">${list.map(card).join("")}<button class="tm-person tm-person-add" data-person-add><span class="tm-face"><span class="tm-initials" aria-hidden="true">+</span></span><span class="tm-person-name">Add a person</span><span class="ui-secondary">and tag their photos</span></button></div>`;
+  const all = peopleOf(), min = minPhotos();
+  const named = all.filter(confirmed), ideas = all.filter(suggested), gone = all.filter((x) => x.dismissed);
+  const fewer = all.filter((x) => !x.dismissed && !confirmed(x) && x.photos < min).length;
+  const n = (k) => `${k} ${k === 1 ? "photo" : "photos"}`;
+  const card = (x, act) => `<div class="tm-person"><button class="tm-person-open" data-person="${esc(x.id)}"><span class="tm-face">${avatar(x)}</span><span class="tm-person-name">${esc(personName(x))}</span><span class="ui-secondary">${n(x.photos)}</span></button>${act || ""}</div>`;
+  const add = `<div class="tm-person"><button class="tm-person-open tm-person-add" data-person-add><span class="tm-face"><span class="tm-initials" aria-hidden="true">+</span></span><span class="tm-person-name">Add a person</span><span class="ui-secondary">and tag their photos</span></button></div>`;
+  return `<p class="tm-hint">${all.length ? "Open someone to name them, look through their photos, take out a wrong match or merge them with someone else." : e.signals?.made ? "Nobody turns up often enough in this trip's photos to count as a person yet." : "Nobody has been found in this trip's photos yet. Run scripts/tag-photos.py on a Mac to find faces, or add people yourself and tag their photos."} To tag someone who was missed, tick their photos anywhere in Photos and choose them under Tag person.</p>
+    <h4 class="tm-sub">People <span class="ui-secondary">named or added by you</span></h4>
+    <div class="tm-people">${named.map((x) => card(x)).join("")}${add}</div>
+    ${all.length ? `<h4 class="tm-sub">Suggestions <span class="ui-secondary">${ideas.length ? "name them, or dismiss anyone you don't want to tag" : "none at this setting"}</span></h4>
+    <label class="tm-sim-level tm-people-min"><span>In at least</span><input type="range" min="1" max="20" step="1" value="${Math.min(min, 20)}" data-people-min aria-describedby="people-min-sum"><output>${n(min)}</output></label>
+    <p class="tm-hint" id="people-min-sum">${fewer ? `${fewer} more ${fewer === 1 ? "person is" : "people are"} in fewer photos.` : ""}</p>
+    <div class="tm-people">${ideas.map((x) => card(x, `<button class="ui-button ui-button--text tm-person-act" data-person-dismiss="${esc(x.id)}">Dismiss</button>`)).join("")}</div>` : ""}
+    ${gone.length ? `<details class="tm-people-gone"${e.showDismissed ? " open" : ""}><summary class="tm-sub">Dismissed (${gone.length})</summary>
+      <p class="tm-hint">Not suggested and not counted towards the best photos. Bring someone back to tag them after all.</p>
+      <div class="tm-people">${gone.map((x) => card(x, `<button class="ui-button ui-button--text tm-person-act" data-person-back="${esc(x.id)}">Bring back</button>`)).join("")}</div></details>` : ""}`;
 }
 function personHead(x, n) {
-  const others = peopleOf().filter((y) => y.id !== x.id);
+  const others = peopleOf().filter((y) => y.id !== x.id && !y.dismissed);
   return `<div class="tm-person-head">
     <button class="ui-button ui-button--text" data-b-filter="people">All people</button>
     <span class="tm-face tm-face-big">${avatar(x)}</span>
     <label class="tm-field tm-person-field"><span>Name</span><input data-person-name="${esc(x.id)}" value="${esc(x.name || "")}" placeholder="Who is this?" maxlength="60" autocomplete="off"></label>
     ${others.length ? `<select class="tm-select" data-person-merge="${esc(x.id)}" aria-label="Merge with someone else">${options([["", "Same person as…"], ...others.map((y) => [y.id, `${personName(y)} (${y.photos})`])], "")}</select>` : ""}
     </div>
+    ${x.dismissed ? `<p class="tm-warn" role="status">Dismissed: not suggested and not counted. <button class="ui-button ui-button--text" data-person-back="${esc(x.id)}">Bring back</button></p>` : ""}
     <p class="tm-hint">${n ? `${esc(personName(x))} is in ${n} ${n === 1 ? "photo" : "photos"}. Tick any that aren't them and press Not them. ` : "No photos yet. "}To add photos, tick them in All or a stop and choose ${esc(personName(x))} under Tag person.</p>`;
 }
 const BEST_ROWS = [
@@ -133,7 +153,7 @@ function bestSection(t) {
   const sig = e.signals;
   if (!sig || (!sig.made && !sig.people?.length)) return `<section class="ui-section"><h3 class="ui-section-label">Best photos</h3><p class="tm-hint">The lead photos are picked by photo quality. To pick by Apple Photos' rating, who is in each photo and your favourites too, run scripts/tag-photos.py for this trip on a Mac with its photos in Apple Photos.</p></section>`;
   const set = Likeness.bestOf(t), row = ([k, label, meta]) => `<div class="ui-row tm-best-row"><span class="ui-row-main"><label class="ui-row-title" for="best-${k}">${label}</label><span class="ui-row-meta">${meta}</span></span><input type="range" id="best-${k}" min="0" max="100" step="5" value="${set[k]}" data-best-weight="${k}"><output class="tm-best-n" for="best-${k}">${set[k]}</output></div>`;
-  const people = (sig.people || []).slice(0, 24);
+  const people = (sig.people || []).filter((x) => !x.dismissed).slice(0, 24);
   return `<section class="ui-section"><h3 class="ui-section-label">Best photos</h3>
     <p class="tm-hint">What makes a photo the best, for the lead photo of the trip, each stop and each place when you haven't chosen one. The first three are mixed by weight; the last two add points.</p>
     <div class="ui-group">${BEST_ROWS.map(row).join("")}
@@ -344,7 +364,7 @@ const PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 function photosView() {
   const all = entries(), f = e.filter ?? (all.some((x) => !x.s) ? "unfiled" : "all");
   const who = f.startsWith("person:") ? personById(f.slice(7)) || { id: f.slice(7) } : null;
-  let shown = who ? all.filter((x) => peopleIn(x.p).includes(who.id)) : all.filter((x) => f === "all" || (f === "unfiled" ? !x.s : f === "noloc" ? x.p.lat == null : f === "hidden" ? x.p.hidden : x.s?.id === f));
+  let shown = who ? all.filter((x) => peopleIn(x.p).includes(who.id) || dismissedIn(x.p).includes(who.id)) : all.filter((x) => f === "all" || (f === "unfiled" ? !x.s : f === "noloc" ? x.p.lat == null : f === "hidden" ? x.p.hidden : x.s?.id === f));
   const stop = e.trip.stops.find((x) => x.id === f);
   if (stop) shown = orderedIn(stop, shown);
   const sim = f === "similar" ? similarGroups(all) : null;
@@ -372,7 +392,7 @@ function photosView() {
       ${stars.length ? `<span class="tm-star" title="Leads ${esc(stars.join(", "))}">★ ${esc(stars.join(" · "))}</span>` : ""}
       <figcaption>${best ? `<span class="tm-tag tm-tag-place" title="Score ${esc(p.score)}: sharpness ${esc(p.quality?.sharpness)}, exposure ${esc(p.quality?.exposure)}">Best</span>` : ""}${p.hidden ? `<span class="tm-tag tm-tag-warn">Hidden</span>` : ""}${p.lat != null ? `<span class="tm-tag tm-tag-loc" title="Has a location: ${(+p.lat).toFixed(3)}, ${(+p.lng).toFixed(3)}" role="img" aria-label="Has a location">${PIN}</span>` : ""}${s && (stop || best !== undefined) ? "" : s ? `<span class="tm-tag">${num(s)}. ${esc(s.short || s.name)}</span>` : `<span class="tm-tag tm-tag-warn">Unfiled</span>`}${spot ? `<span class="tm-tag tm-tag-place">${esc(spot.name)}</span>` : ""}</figcaption></figure>`;
   };
-  const chips = `<div class="tm-chips tm-browse-filter" role="group" aria-label="Show">${chip("all", "All", all.length)}${chip("unfiled", "Unfiled", all.filter((x) => !x.s).length)}${chip("noloc", "No location", all.filter((x) => x.p.lat == null).length)}${all.some((x) => x.p.hidden) ? chip("hidden", "Hidden", all.filter((x) => x.p.hidden).length) : ""}${all.length > 1 ? `<button class="tm-chip" data-b-filter="similar" aria-pressed="${f === "similar"}" title="Groups of nearly the same photo, best first">Similar</button>` : ""}${e.manage && e.signals ? `<button class="tm-chip" data-b-filter="people" aria-pressed="${f === "people" || !!who}" title="Who is in these photos">People <span class="tm-chip-n">${peopleOf().length}</span></button>` : ""}${e.trip.stops.map((x, i) => { const n = all.filter((y) => y.s === x).length; return n ? chip(x.id, `${i + 1}. ${x.short || x.name}`, n) : ""; }).join("")}</div>`;
+  const chips = `<div class="tm-chips tm-browse-filter" role="group" aria-label="Show">${chip("all", "All", all.length)}${chip("unfiled", "Unfiled", all.filter((x) => !x.s).length)}${chip("noloc", "No location", all.filter((x) => x.p.lat == null).length)}${all.some((x) => x.p.hidden) ? chip("hidden", "Hidden", all.filter((x) => x.p.hidden).length) : ""}${all.length > 1 ? `<button class="tm-chip" data-b-filter="similar" aria-pressed="${f === "similar"}" title="Groups of nearly the same photo, best first">Similar</button>` : ""}${e.manage && e.signals ? `<button class="tm-chip" data-b-filter="people" aria-pressed="${f === "people" || !!who}" title="Who is in these photos">People <span class="tm-chip-n">${shownPeople().length}</span></button>` : ""}${e.trip.stops.map((x, i) => { const n = all.filter((y) => y.s === x).length; return n ? chip(x.id, `${i + 1}. ${x.short || x.name}`, n) : ""; }).join("")}</div>`;
   if (sim) return chips + similarView(all, sim, card) + (sel.size ? bulkBar() : "");
   if (f === "people") return chips + peopleView();
   return `${chips}${who ? personHead(who, shown.length) : ""}
@@ -478,7 +498,7 @@ function bulkBar() {
     <span class="tm-bulk-n">${picked.length} selected</span>
     <select class="tm-select tm-bulk-sel" data-bulk-stop aria-label="Move to a stop">${options(stopOpts, "")}</select>
     ${one && spotsOf(one).length ? `<select class="tm-select tm-bulk-sel" data-bulk-at aria-label="Pin to a place">${options([["", "Pin to place…"], ...spotsOf(one).map((q) => [q.id, q.name]), ["-", "Whole stop"]], "")}</select>` : ""}
-    ${e.manage && e.signals ? `<select class="tm-select tm-bulk-sel" data-bulk-person aria-label="Tag a person in these photos">${options([["", "Tag person…"], ...peopleOf().map((y) => [y.id, personName(y)]), ["+", "New person"]], "")}</select>` : ""}
+    ${e.manage && e.signals ? `<select class="tm-select tm-bulk-sel" data-bulk-person aria-label="Tag a person in these photos">${options([["", "Tag person…"], ...peopleOf().filter((y) => !y.dismissed && (confirmed(y) || suggested(y))).map((y) => [y.id, personName(y)]), ["+", "New person"]], "")}</select>` : ""}
     ${e.filter?.startsWith("person:") ? `<button class="ui-button tm-pill" data-bulk-not>Not them</button>` : ""}
     <button class="ui-button tm-pill" data-bulk-rotate>Rotate ↻</button>
     ${picked.every((x) => x.p.hidden) ? `<button class="ui-button tm-pill" data-bulk-hide="0">Unhide</button>` : `<button class="ui-button tm-pill" data-bulk-hide="1">Hide</button>`}
@@ -783,6 +803,7 @@ $("editor-body").addEventListener("input", (ev) => {
     if (body) $("sim-body")?.replaceWith(body);
     return;
   }
+  if (ev.target.dataset?.peopleMin !== undefined) { const k = +ev.target.value; ev.target.nextElementSibling.textContent = `${k} ${k === 1 ? "photo" : "photos"}`; return; }
   if (ev.target.dataset?.deleteName !== undefined) { const b = $("editor-body").querySelector(".tm-danger-confirm [data-delete]"); if (b) b.disabled = ev.target.value.trim() !== e.trip.title.trim(); return; }
   const el = ev.target, t = e.trip, s = t.stops[e.open];
   const k = el.dataset.k;
@@ -825,9 +846,10 @@ $("editor-body").addEventListener("change", (ev) => {
     for (const p of picked) { const k = e.shown.findIndex((x) => x.p === p); if (k >= 0) { linkPhoto(k, el.value === "-" ? "" : el.value); entriesRefresh(); } }
     e.msg = `${picked.length} ${picked.length === 1 ? "photo" : "photos"} moved.`; e.sel = new Set(); changed(); return render();
   }
+  if (el.dataset.peopleMin !== undefined) { const k = +el.value; faceEdit((x) => { x.min = k; }); return; }
   if (el.dataset.personName !== undefined) {
     const id = el.dataset.personName, name = el.value.trim().slice(0, 60);
-    faceEdit((x) => { if (name) x.names[id] = name; else delete x.names[id]; });
+    faceEdit((x) => { if (name) { x.names[id] = name; x.dismissed = x.dismissed.filter((y) => y !== id); } else delete x.names[id]; });
     return;
   }
   if (el.dataset.personMerge && el.value) {
@@ -895,6 +917,8 @@ $("editor-body").addEventListener("click", async (ev) => {
   if ("ovAdd" in d) { t.overview.push({ id: "", title: "New section", kind: "list", items: [] }); changed(); render(); const ins = $("editor-body").querySelectorAll("[data-ov-title]"); ins[ins.length - 1]?.select(); return; }
   if (d.shift) { const [n, dir] = d.shift.split(":").map(Number); e.open = -1; moveStop(n, n + dir); return; }
   if (d.view) { e.view = d.view; if ("filterUnfiled" in d) e.filter = "unfiled"; render(); $("editor-body").scrollTop = 0; return; }
+  if (d.personDismiss) { const id = d.personDismiss; faceEdit((x) => { x.dismissed = [...new Set([...x.dismissed, id])]; }); return; }
+  if (d.personBack) { const id = d.personBack; e.showDismissed = true; faceEdit((x) => { x.dismissed = x.dismissed.filter((y) => y !== id); }); return; }
   if (d.person) { e.filter = `person:${d.person}`; e.sel = new Set(); render(); $("editor-body").scrollTop = 0; return; }
   if ("personAdd" in d) {
     const id = nextPersonId();

@@ -223,3 +223,18 @@ test("A trip with no signals can still have people tagged by hand", async () => 
   const r = await as("owner")("PUT", "/api/trips/walk/signals/edits", { names: { n1: "Robin" }, made: ["n1"], add: { "photos/walk/b.jpg": ["n1"] } });
   assert.deepEqual(r.body.people, [{ id: "n1", name: "Robin", photos: 1, face: null }]);
 });
+
+test("Dismissed people aren't anyone: kept apart in each photo, not counted, and back again when brought back", () => {
+  const sig = { people: [{ id: "p1", photos: 2 }, { id: "p2", photos: 4 }], photos: { a: { people: ["p1", "p2"], face: 0.1 }, b: { people: ["p2"], face: 0.2 } } };
+  const out = withEdits(sig, { dismissed: ["p2"], min: 5 });
+  assert.deepEqual(out.photos.a, { people: ["p1"], face: 0.1, dismissed: ["p2"] });
+  assert.deepEqual(out.photos.b, { dismissed: ["p2"] }); // nobody left who counts, so no face points either
+  assert.deepEqual(out.people.find((x) => x.id === "p2"), { id: "p2", photos: 2, face: "p2", dismissed: true });
+  assert.equal(out.min, 5);
+  assert.equal(withEdits(sig, null).min, 3);
+  // Brought back: as before
+  assert.deepEqual(withEdits(sig, { dismissed: [] }).photos.b, { people: ["p2"], face: 0.2 });
+  // Validation
+  assert.deepEqual(checkEdits({ dismissed: ["p2"], min: 4 }), []);
+  for (const bad of [{ dismissed: "p2" }, { min: 0 }, { min: 51 }, { min: 2.5 }]) assert.ok(checkEdits(bad).length, JSON.stringify(bad));
+});

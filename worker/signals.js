@@ -8,7 +8,7 @@
 // best-of score (scripts/likeness.mjs bestScore) goes out with each photo as "best", and the signals themselves, and
 // the faces, only to the trip's admins, for Edit trip > Best photos.
 import { applyBest } from "../scripts/likeness.mjs";
-import { PERSON, checkEdits, tidyEdits, withEdits } from "../scripts/faces.mjs";
+import { PERSON, MIN_DEFAULT, checkEdits, tidyEdits, withEdits } from "../scripts/faces.mjs";
 
 export const signalsKey = (id) => `signals/${id}.json`;
 export const editsKey = (id) => `signals/${id}/edits.json`;
@@ -33,8 +33,8 @@ export async function withBest(env, trip, photos) {
 export async function signalsApi(env, id, rest, json, request) {
   const out = async () => {
     const sig = await readSignals(env, id);
-    const edits = (await readJson(env, editsKey(id))) || { names: {}, merged: {}, not: {}, add: {}, made: [] };
-    return json(sig ? { made: sig.made || null, people: Array.isArray(sig.people) ? sig.people : [], photos: sig.photos || {}, merged: sig.merged || {}, edits } : { made: null, people: [], photos: {}, merged: {}, edits });
+    const edits = (await readJson(env, editsKey(id))) || { names: {}, merged: {}, not: {}, add: {}, made: [], dismissed: [] };
+    return json(sig ? { made: sig.made || null, people: Array.isArray(sig.people) ? sig.people : [], photos: sig.photos || {}, merged: sig.merged || {}, min: sig.min, edits } : { made: null, people: [], photos: {}, merged: {}, min: MIN_DEFAULT, edits });
   };
   if (!rest.length && request.method === "GET") return out();
   if (rest.length === 1 && rest[0] === "edits" && request.method === "PUT") {
