@@ -1,6 +1,6 @@
 {
   "name": "hawalius",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Relive your trips on a map: flights, ferries and drives animated between stops, with your photos and stories along the way. Self-host it on any server or on Cloudflare.",
   "scripts": {
     "build": "node scripts/build.mjs",
