@@ -17,3 +17,15 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t hawalius .
+      # The image starts, migrates its database and answers.
+      - run: |
+          docker run -d --name hw -p 8787:8787 -e SESSION_SECRET=ci-only-secret-ci-only-secret-0000 -e ADMIN_CODE=ci-only-admin-code hawalius
+          for i in $(seq 1 30); do curl -fs http://localhost:8787/_gate/favicon.svg > /dev/null && break; sleep 1; done
+          curl -fs http://localhost:8787/_gate/favicon.svg > /dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8787/)" = 200
+          docker logs hw

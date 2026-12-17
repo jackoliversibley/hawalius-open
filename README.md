@@ -15,6 +15,8 @@ there. Places named in a story are pinned on the map; tap the story to fly to it
 It comes with one made-up sample trip (`trips/highlands-2024.json`) so there is something to look at. Delete it, and
 its pictures in `public/photos/`, once you have your own.
 
+![The sample trip: Edinburgh, with its photo, the place card and Back and Next](docs/screenshot.png)
+
 ## Quick start
 
 ```sh
