@@ -16,5 +16,14 @@ Thanks for helping. A few things keep Hawalius easy to host and easy to trust.
 - **Writing.** Plain British English, short sentences, no em-dashes. Code comments say why, not what.
 - **Look.** Use the `--ui-` variables and `ui-` classes in `central-ui/` rather than new colours or sizes.
 
-By contributing you agree that your contribution is licensed under the [AGPL v3](LICENSE), like the rest of the
-project.
+## Licence of contributions
+
+By sending a contribution (a pull request, a patch or any other change), you agree that:
+
+- it is your own work, or you have the right to send it, and it is licensed under the [AGPL v3](LICENSE) like the
+  rest of the project;
+- you also give the project's maintainer a permanent, worldwide, royalty-free licence to use, change and relicense
+  it under other terms, including commercial ones. This keeps the project able to offer a commercial licence
+  alongside the AGPL. You keep your copyright, and your contribution stays available under the AGPL.
+
+If you can't agree to that, open an issue describing the change instead, and it can be written separately.
