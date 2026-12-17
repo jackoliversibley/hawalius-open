@@ -3,7 +3,9 @@
 // Drop originals (JPEG, PNG, HEIC from a phone) into photos/<trip-id>/ and run this. Photos without GPS can go in a
 // subfolder named after a stop, photos/<trip-id>/<stop-id>/ (or <stop-id>--<place-id>/), to file them there. For each:
 // - reads where and when it was taken from the file (EXIF GPS and date);
-// - files it under the trip's nearest stop (or one of that stop's places), within 60 km;
+// - files it under the nearest stop as the crow flies (or one of that stop's places), among the stops that cover the
+//   day it was taken, so a travel day splits by where each photo was (scripts/filing.mjs); within 60 km, or the
+//   day's nearest stop if none is that close;
 // - writes a 1600px web copy and a 400px thumbnail to public/photos/<trip-id>/, with all metadata stripped;
 // - lists them in trips/<trip-id>.photos.json, which you can edit (caption, or set "stop" by hand for a photo
 //   with no GPS). Hand edits are kept when the script runs again.
@@ -15,27 +17,11 @@ import exifr from "exifr";
 import { readSidecar, matchSidecars, clockTime } from "./sidecars.mjs";
 import sharp from "sharp";
 import { placePhoto, photoLocationOf } from "./location.mjs";
+import { stopDays, nearestStop } from "./filing.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const KM = 60;
 const exts = new Set([".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".tif", ".tiff"]);
-
-const km = (a, b) => {
-  const r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) ** 2;
-  return 12742 * Math.asin(Math.sqrt(h));
-};
-
-function nearestStop(trip, pt) {
-  let best = null;
-  for (const s of trip.stops) {
-    for (const p of [s, ...(s.places || [])]) {
-      const d = km(pt, [p.lat, p.lng]);
-      if (!best || d < best.d) best = { d, stop: s.id, at: p === s ? undefined : p.id };
-    }
-  }
-  return best && best.d <= KM ? best : null;
-}
 
 for (const f of readdirSync(join(root, "trips")).filter((f) => f.endsWith(".json") && !f.endsWith(".photos.json"))) {
   const trip = JSON.parse(readFileSync(join(root, "trips", f), "utf8"));
@@ -44,6 +30,7 @@ for (const f of readdirSync(join(root, "trips")).filter((f) => f.endsWith(".json
   const listFile = join(root, "trips", trip.id + ".photos.json");
   const old = existsSync(listFile) ? JSON.parse(readFileSync(listFile, "utf8")) : [];
   const byFile = new Map(old.map((p) => [p.file, p]));
+  const days = stopDays(trip.stops, (s) => [...(s.photos || []), ...old.filter((p) => p.stop === s.id)]);
   const outDir = join(root, "public", "photos", trip.id);
   mkdirSync(outDir, { recursive: true });
   const list = [];
@@ -82,7 +69,9 @@ for (const f of readdirSync(join(root, "trips")).filter((f) => f.endsWith(".json
       photo.taken = `${c.getFullYear()}-${String(c.getMonth() + 1).padStart(2, "0")}-${String(c.getDate()).padStart(2, "0")}T${String(c.getHours()).padStart(2, "0")}:${String(c.getMinutes()).padStart(2, "0")}`;
     }
     // The stop is found from the exact spot; only the trip's chosen precision is kept (scripts/location.mjs).
-    const near = meta.latitude != null ? nearestStop(trip, [meta.latitude, meta.longitude]) : null;
+    let near = meta.latitude != null ? nearestStop(trip.stops, days, [meta.latitude, meta.longitude], photo.taken?.slice(0, 10), KM) : null;
+    if (near && near.d > KM && folderStop) near = null; // further than 60 km: the folder it is in says where
+    if (near) near = { stop: near.stop.id, at: near.at };
     if (meta.latitude != null) Object.assign(photo, placePhoto({ lat: meta.latitude, lng: meta.longitude }, photoLocationOf(trip)));
     if (near) { photo.stop = near.stop; if (near.at) photo.at = near.at; }
     else if (folderStop) { photo.stop = folderStop; if (folderAt) photo.at = folderAt; }

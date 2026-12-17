@@ -43,7 +43,7 @@ A trip file, field by field:
 | `start` | Optional: where the trip began, `{ "name": "London Heathrow", "lat": 51.47, "lng": -0.45 }`. The first stop's `arrive` then travels from here |
 | `end` | Optional: where the trip finished if that isn't a stop, such as the flight home: `{ "name": "London Heathrow", "lat": 51.47, "lng": -0.45, "arrive": { "by": "flight" } }`. `arrive` works as a stop's does and is a flight when left out. Without `start` or `end`, the first or last stop is where the trip begins or ends |
 | `stops` | In the order they happened. Each needs `id`, `name`, `lat`, `lng` |
-| `stops[].date` | Optional: `"2019-04-02"` or `"2019-04-02/2019-04-05"`. Without it, dates come from the stop's photos |
+| `stops[].date` | Optional: `"2019-04-02"` or `"2019-04-02/2019-04-05"`. Without it, dates come from the stop's photos and run on to the day you reach the next stop, so a travel day counts for both: in London on the 12th and off to Birmingham on the 13th makes London 12–13 and Birmingham from the 13th. Write a `date` the same way, with the day you left as the last day of one stop and the first of the next |
 | `stops[].arrive` | How you got there: `{ "by": "flight" | "campervan" | "car" | "bus" | "train" | "ferry" | "boat" | "walk" | "other", "via": [[lat, lng], ...] }`. Road legs follow the roads through each `via` point and trains follow the railways; ferries and boats go straight through their `via` points, so add a few at sea. Several ways in one journey: `{ "legs": [{ "by": "ferry", "via": [...], "to": [lat, lng] }, { "by": "campervan" }] }`, where each leg but the last says where it ends |
 | `stops[].sideTrips` | Trips out from the stop to one of its places: `[{ "to": "<place id>", "by": "campervan", "via": [...] }]`. Drawn when the stop is open, and listed in the panel to play. Add `"guess": true` (to the place too) for one you think happened but nobody wrote down, and `"hidden": true` to keep one off the map |
 | `stops[].places` | Named spots within the stop, pinned on the map when the stop is open. Each can have a `hero` (a photo `src`) to lead its photos |
@@ -73,8 +73,13 @@ in the browser, so nothing is uploaded yet. It then:
    search to add a stop that has no photos;
 2. guesses how you travelled each leg (far or over sea: flight; a short sea crossing: ferry; otherwise the campervan)
    for you to correct;
-3. files photos without a location by time, fixes a camera whose clock was wrong (set the real date of its first
-   photo), and lets you place any that are left.
+3. files each photo with a location under the nearest stop as the crow flies, among the stops that cover the day it
+   was taken, so a travel day splits by where each photo was. It files photos without a location by time, fixes a
+   camera whose clock was wrong (set the real date of its first photo), and lets you place any that are left.
+
+A stop runs from its first day to the day you reach the next one, so the day you travel shows on both. A photo moved
+to another stop by hand, in Edit trip or through Claude, is marked `"manual": ["stop"]` and is never filed again
+automatically.
 
 On the hosted site, **Save trip** stores the trip and web copies of its photos under your login, works out real
 roads for the drives, and opens it. Elsewhere, **Download trip** gives a zip laid out like this repository.
@@ -133,7 +138,8 @@ from the built-in map. A trip saved from the site gets its train legs the same w
 ## Add photos
 
 Drop the originals (straight off a phone is fine) into `photos/<trip id>/`, then run `npm run photos`. For each photo it
-reads where and when it was taken, files it under the nearest stop (within 60 km), and writes a web-sized copy and a
+reads where and when it was taken, files it under the nearest stop as the crow flies among the stops that cover that
+day (within 60 km, or else the day's nearest stop; see [`scripts/filing.mjs`](scripts/filing.mjs)), and writes a web-sized copy and a
 thumbnail to `public/photos/<trip id>/` with the GPS data stripped. The list goes in `trips/<trip id>.photos.json`;
 add a `caption`, or set `stop` by hand for a photo without GPS and add `"manual": ["stop"]` so a re-run keeps it
 (the same works for `at`, `caption`, `alt`, and `taken` when a camera clock was wrong).

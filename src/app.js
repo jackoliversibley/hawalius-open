@@ -174,7 +174,10 @@ function setMode(m) {
   mode = m;
   try { localStorage.setItem("tm-mode", m); } catch {}
   document.documentElement.dataset.mapMode = m;
-  $("mode").querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", b.dataset.mode === m));
+  const b = $("mode"), on = m === "satellite";
+  b.setAttribute("aria-pressed", on);
+  b.setAttribute("aria-label", on ? "Satellite view, on. Switch to the map (S)" : "Map view, on. Switch to satellite (S)");
+  b.title = on ? "Switch to the map  S" : "Switch to satellite  S";
   setTiles();
   if (trip) { drawBase(); drawRoute(); }
 }
@@ -367,7 +370,7 @@ function placeChips(s) {
 function sidePhotos(list) {
   const thumbs = list.length > 1 ? `<div class="tm-photos-side" aria-label="More photos, scroll sideways">${list.map((p, k) =>
     `<button class="tm-ph" data-pick="${k}" aria-label="Show photo ${k + 1}"${k ? "" : ' aria-current="true"'}${ph(p, true)}><img src="${esc(p.thumb || p.src)}" alt="" loading="lazy"></button>`).join("")}</div>` : "";
-  return `<section class="ui-section"><div class="tm-photos-head"><h3 class="ui-section-label">Photos</h3><button class="ui-button ui-button--text" data-photos-top>Show over the map</button></div><button class="tm-side-hero tm-ph" data-photo="0" aria-label="Open photo full size"${ph(list[0], true)}><img src="${esc(list[0].src)}" alt="${esc(list[0].alt || list[0].caption || "")}"></button>${thumbs}</section>`;
+  return `<section class="ui-section"><div class="tm-photos-head"><h3 class="ui-section-label">Photos</h3><button class="ui-button ui-button--text" data-photos-top>Show over the map</button></div><button class="tm-side-hero tm-ph" data-photo="0" aria-label="Open photo full size"${ph(list[0])}><img src="${esc(list[0].src)}" alt="${esc(list[0].alt || list[0].caption || "")}"></button>${thumbs}</section>`;
 }
 
 // A stop's photos: in the order set in Edit trip ("photoOrder"), or else grouped by place, then by date.
@@ -474,13 +477,23 @@ function drawDetail() {
   }
 }
 
+// What sits under the top bar (the photo strip, the map's framing) follows its bottom edge, which moves when the
+// modes drop to a second row.
+const barBottom = () => $("bar").getBoundingClientRect().bottom;
+new ResizeObserver(() => document.documentElement.style.setProperty("--bar-b", `${Math.round(barBottom())}px`)).observe($("bar"));
 function padding() {
   // The small map preview beside Edit trip has nothing over it.
   if (document.body.classList.contains("tm-editing")) return { paddingTopLeft: [24, 24], paddingBottomRight: [24, 24] };
   const st = $("strip"), top = st.hidden ? 0 : st.getBoundingClientRect().bottom + 16;
-  if (desktop()) return { paddingTopLeft: [40, Math.max(100, top)], paddingBottomRight: [(document.documentElement.classList.contains("tm-panel-off") ? 0 : $("panel").offsetWidth) + 40, 110] };
-  const sheet = $("panel").classList.contains("collapsed") ? 140 : $("panel").offsetHeight + 20;
-  return { paddingTopLeft: [30, Math.max(90, top)], paddingBottomRight: [30, sheet] };
+  const card = $("card"), cr = !card.hidden && card.getBoundingClientRect(), lay = layNow();
+  if (desktop()) {
+    const right = lay === "top" ? 0 : lay === "side" ? $("photocol").offsetWidth : document.documentElement.classList.contains("tm-panel-off") ? 0 : $("panel").offsetWidth;
+    const below = lay === "side" && cr ? cr.bottom + 16 : 0;
+    return { paddingTopLeft: [40, Math.max(barBottom() + 24, top, below)], paddingBottomRight: [right + 40, $("clicker").hidden ? 110 : 170] };
+  }
+  let sheet = $("panel").classList.contains("collapsed") ? 140 : $("panel").offsetHeight + 20;
+  if (cr) sheet = Math.max(sheet, innerHeight - cr.top + 16);
+  return { paddingTopLeft: [30, Math.max(barBottom() + 16, top)], paddingBottomRight: [30, sheet] };
 }
 
 // Warm the browser cache with the tiles a view will need, so they're sharp when the map gets there.
@@ -510,10 +523,10 @@ function stopBounds(i) {
   return L.latLngBounds([[s.lat - dLat, s.lng - dLng], [s.lat + dLat, s.lng + dLng]]);
 }
 
-function fit(points, maxZoom) {
+function fit(points, maxZoom, duration = 1.1) {
   const b = L.latLngBounds(points);
   prefetch(b, maxZoom);
-  const o = { ...padding(), maxZoom, animate: !reduced(), duration: 1.1 };
+  const o = { ...padding(), maxZoom, animate: !reduced(), duration };
   if (reduced()) map.fitBounds(b, o); else map.flyToBounds(b, o);
 }
 
@@ -564,31 +577,156 @@ function setPhotosAt(where) {
   frame();
 }
 $("strip-side").addEventListener("click", () => setPhotosAt("side"));
+$("strip-top").addEventListener("click", () => setPhotosAt("top"));
 $("strip-min").addEventListener("click", () => setPhotosAt("min"));
 $("strip-max").addEventListener("click", () => setPhotosAt("top"));
 function renderStrip() {
   stripList = shownPhotos();
-  const el = $("strip"), ctl = $("strip-ctl");
-  el.hidden = !stripList.length || photosAt !== "top";
-  ctl.hidden = !stripList.length || photosAt === "side";
+  const el = $("strip"), ctl = $("strip-ctl"), has = stripList.length > 0, col = photosAt === "side" && desktop();
+  el.hidden = !has || photosAt !== "top";
+  ctl.hidden = !has || (photosAt === "side" && !col);
   ctl.classList.toggle("min", photosAt === "min");
+  ctl.classList.toggle("side", col);
   $("strip-count").textContent = stripList.length;
-  el.innerHTML = stripList.map((p, n) => `<button class="tm-ph" data-n="${n}" aria-label="Open photo ${n + 1} of ${stripList.length}"${ph(p)}><img src="${esc(p.src)}" alt="${esc(p.alt || p.caption || "")}" loading="${n < 4 ? "eager" : "lazy"}"></button>`).join("");
-  el.scrollLeft = 0;
+  el.innerHTML = has && photosAt === "top" ? photosHTML() : "";
+  $("photocol").innerHTML = has && col ? photosHTML(true) : "";
   stripMoved = false;
   hereLayer.clearLayers();
+  layout();
 }
+
+// ---------- Two layouts ----------
+// One big photo with the rest lined up after it: down the right of the map ("side", option A) or across the top
+// ("top", option B). Each Next moves the line on by one, so the next photo is always the first one waiting.
+// The place and its story float in a card (top middle beside the photos on the right, bottom right under the photos
+// at the top), and Back and Next sit in the bottom middle. The stories sidebar slides in from the right edge on hover.
+let bigSrc = null; // in Stops mode, the photo picked to be the big one
+const hiddenParts = new Set((() => { try { return localStorage.getItem("tm-hidden") || ""; } catch { return ""; } })().split(",").filter(Boolean)); // "card", "clicker"
+let storiesPinned = false, storiesTimer = 0, stepDir = 0;
+function curPhoto() {
+  if (!stripList.length) return null;
+  if (nav !== "stops" && pi >= 0) return navList()[pi] || stripList[0];
+  return stripList.find((p) => p.src === bigSrc) || stripList[0];
+}
+const photoWhen = (p) => p.taken ? (() => { const [y, m, d] = p.taken.slice(0, 10).split("-").map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; })() : "";
+function photosHTML(col) {
+  const order = nav === "stops" ? stripList : navList(), cur = curPhoto();
+  if (!cur) return "";
+  const k = order.indexOf(cur), rest = [...order.slice(k + 1), ...order.slice(0, Math.max(k, 0))], n = (p) => stripList.indexOf(p);
+  const s = trip.stops[idx], place = placesOf(s).find((q) => q.id === placeOf(cur, s));
+  const count = nav !== "stops" && pi >= 0 ? `${pi + 1} of ${order.length}` : `${order.length} ${order.length === 1 ? "photo" : "photos"}`;
+  const cap = [cur.caption || place?.name, count].filter(Boolean).join(" · ");
+  const turned = cur.rotate === 90 || cur.rotate === 270, ar = cur.w && cur.h ? (turned ? cur.h / cur.w : cur.w / cur.h).toFixed(4) : "";
+  const big = `<button class="tm-ph tm-big" data-n="${n(cur)}" aria-label="Open this photo full size"${ph(cur).replace(' style="', ` style="${ar ? `--ar:${ar};` : ""}`) || (ar ? ` style="--ar:${ar}"` : "")}><img src="${esc(cur.src)}" alt="${esc(cur.alt || cur.caption || "")}"><span class="tm-cap">${esc(cap)}</span></button>`;
+  const more = rest.length ? `<div class="tm-more${stepDir ? (stepDir > 0 ? " fwd" : " back") : ""}" aria-label="More photos">${rest.map((p, j) =>
+    `<button class="tm-ph" data-n="${n(p)}" data-pick aria-label="Show this photo"${ph(p, true)}><img src="${esc(p.thumb || p.src)}" alt="" loading="${j < 6 ? "eager" : "lazy"}"></button>`).join("")}</div>` : "";
+  stepDir = 0;
+  if (!col) return big + more;
+  return big + more;
+}
+function pickPhoto(n) {
+  const p = stripList[n];
+  if (!p) return;
+  if (nav === "stops") { bigSrc = p.src; return renderStrip(); }
+  pi = navList().indexOf(p);
+  showNav();
+}
+for (const el of [$("strip"), $("photocol")]) el.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.matches(".tm-big")) return lightbox(stripList, +b.dataset.n);
+  if ("pick" in b.dataset) pickPhoto(+b.dataset.n);
+});
+
+// The place card: where you are, and the start of its story. In Journey and Photos it follows the photo's place.
+function cardHTML() {
+  const s = trip.stops[idx], cur = nav !== "stops" && pi >= 0 ? curPhoto() : null;
+  const at = (cur && placeOf(cur, s)) || focus, place = at && placesOf(s).find((q) => q.id === at);
+  const items = sectionsOf(trip).filter((sec) => sec.kind !== "prose").flatMap((sec) => sectionText(s, sec).map(item));
+  const prose = sectionsOf(trip).filter((sec) => sec.kind === "prose").map((sec) => sectionText(s, sec).trim()).find(Boolean);
+  const here = place ? items.filter((x) => x.at === place.id) : [];
+  const words = here.length ? here.map((x) => x.text).join(" · ") : prose ? prose.split(/\n\s*\n/)[0] : items.map((x) => x.text).join(" · ");
+  const meta = [`Stop ${idx + 1} of ${trip.stops.length}`, place?.name, dates(s)].filter(Boolean).join(" · ");
+  return `<p class="tm-card-meta">${esc(meta)}</p><h2 class="tm-card-title">${esc(s.name)}</h2>${words ? `<p class="tm-card-text">${esc(words)}</p>` : ""}
+    <button class="tm-card-more" data-stories>Read the stories</button>
+    <button class="tm-hide" data-hide="card" aria-label="Hide this card">${EYE_OFF}<span>Hide</span></button>`;
+}
+const EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.6 3.4M6.5 6.6A17 17 0 0 0 2.5 12S6 19 12 19a9.6 9.6 0 0 0 4.3-1"/></svg>';
+const layNow = () => document.documentElement.classList.contains("tm-lay-side") ? "side" : document.documentElement.classList.contains("tm-lay-top") ? "top" : "";
+function layout() {
+  const root = document.documentElement, has = !!trip && idx >= 0 && stripList.length > 0;
+  const lay = desktop() && has && (photosAt === "side" || photosAt === "top") ? photosAt : "";
+  root.classList.toggle("tm-lay-side", lay === "side");
+  root.classList.toggle("tm-lay-top", lay === "top");
+  if (!lay) { storiesPinned = false; root.classList.remove("tm-stories"); }
+  $("stories-tab").hidden = !lay;
+  $("stories-tab").setAttribute("aria-expanded", root.classList.contains("tm-stories"));
+  // The card shows beside the photos on a computer, and on a phone while the sheet is tucked away.
+  const card = $("card"), collapsed = $("panel").classList.contains("collapsed");
+  card.hidden = !trip || idx < 0 || hiddenParts.has("card") || !(lay || (!desktop() && collapsed));
+  card.innerHTML = card.hidden ? "" : cardHTML();
+  // Back and Next in the bottom middle on a computer; on a phone the bar's own buttons carry the words.
+  const ck = desktop() && !!trip && !hiddenParts.has("clicker");
+  $("clicker").hidden = !ck;
+  root.classList.toggle("tm-has-clicker", ck);
+  const shows = [...hiddenParts].filter((k) => k !== "card" || (trip && idx >= 0));
+  $("shows").hidden = !trip || !shows.length;
+  $("shows").innerHTML = shows.map((k) => `<button data-show="${k}">${{ card: "Show the place card", clicker: "Show Back and Next" }[k]}</button>`).join("");
+  navButtons();
+}
+function hidePart(k, on) {
+  on ? hiddenParts.add(k) : hiddenParts.delete(k);
+  store("tm-hidden", [...hiddenParts].join(",") || undefined);
+  layout();
+}
+document.addEventListener("click", (e) => {
+  const h = e.target.closest("[data-hide]");
+  if (h) { e.stopPropagation(); return hidePart(h.dataset.hide, true); }
+  const sh = e.target.closest("#shows [data-show]");
+  if (sh) return hidePart(sh.dataset.show, false);
+  if (e.target.closest("#card [data-stories]")) return openStories();
+});
+$("card").addEventListener("click", (e) => { if (!desktop() && !e.target.closest("button")) openStories(); });
+function openStories() {
+  if (!desktop()) { setCollapsed(false); return frame(); }
+  if (layNow()) stories(true, true);
+  else panelOff(false);
+}
+// The stories sidebar beside the photos: in while the pointer is over the right edge or the sidebar, or pinned
+// open by a click on its tab (or the ] key).
+function stories(open, pin) {
+  if (pin !== undefined) storiesPinned = pin;
+  document.documentElement.classList.toggle("tm-stories", open || storiesPinned);
+  $("stories-tab").setAttribute("aria-expanded", open || storiesPinned);
+}
+const storiesLater = () => { clearTimeout(storiesTimer); storiesTimer = setTimeout(() => stories(false), 350); };
+$("stories-tab").addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") { clearTimeout(storiesTimer); stories(true); } });
+$("stories-tab").addEventListener("pointerleave", storiesLater);
+$("stories-tab").addEventListener("click", () => stories(true, !storiesPinned));
+$("panel").addEventListener("pointerenter", () => clearTimeout(storiesTimer));
+$("panel").addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && layNow()) storiesLater(); });
+// On a phone, press and hold the card or the photos to show their Hide switch.
+for (const el of [$("card"), $("strip")]) {
+  let t = 0;
+  el.addEventListener("touchstart", () => { t = setTimeout(() => { el.classList.add("tm-hold"); setTimeout(() => el.classList.remove("tm-hold"), 4000); }, 500); }, { passive: true });
+  for (const ev of ["touchend", "touchmove", "touchcancel"]) el.addEventListener(ev, () => clearTimeout(t), { passive: true });
+}
+$("ck-prev").addEventListener("click", () => step(-1));
+$("ck-next").addEventListener("click", () => step(1));
+let wide = desktop();
+addEventListener("resize", () => { if (desktop() !== wide) { wide = desktop(); if (trip) { renderStrip(); renderPanel(); } } });
+
 // Photos fade in once they have arrived (see ph()).
 document.addEventListener("load", (ev) => {
   const img = ev.target;
   if (img.tagName !== "IMG") return;
   img.classList.add("ld");
   // A photo without a known shape takes its own once it has arrived.
-  const f = img.closest(".tm-strip .tm-ph");
+  const f = img.closest(".tm-big");
+  if (f && !f.style.getPropertyValue("--ar") && img.naturalWidth) f.style.setProperty("--ar", (img.naturalWidth / img.naturalHeight).toFixed(4));
   if (f && !f.style.aspectRatio && img.naturalWidth) f.style.aspectRatio = `${img.naturalWidth}/${img.naturalHeight}`;
 }, true);
 document.addEventListener("error", (ev) => { if (ev.target.tagName === "IMG") ev.target.classList.add("ld", "broken"); }, true);
-$("strip").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) lightbox(stripList, +b.dataset.n); });
 
 // Scrolling along the strip, the map follows the photos: a ring marks where the first one in view was
 // taken, and its place's label opens. The map only pans when that spot is off screen, and never changes stop or zoom.
@@ -598,9 +736,11 @@ $("strip").addEventListener("scroll", () => {
   if (!stripMoved) return;
   clearTimeout(stripTimer);
   stripTimer = setTimeout(followStrip, 180);
-}, { passive: true });
+}, { passive: true, capture: true });
 function followStrip() {
-  const el = $("strip"), left = el.getBoundingClientRect().left;
+  const el = $("strip").querySelector(".tm-more");
+  if (!el) return;
+  const left = el.getBoundingClientRect().left;
   const b = [...el.querySelectorAll("button")].find((x) => x.getBoundingClientRect().right > left + 40);
   const p = b && stripList[+b.dataset.n];
   if (!p || p === stripHere || idx < 0) return;
@@ -637,6 +777,8 @@ function lightbox(list, n, tools = lb.list === list ? lb.tools : null) {
   $("lb-cap").textContent = [p.caption, when, `${lb.n + 1} of ${list.length}`].filter(Boolean).join(" · ");
   $("lb-tools").hidden = !tools;
   $("lb-tools").innerHTML = tools ? tools(p, lb.n) : "";
+  if ($("lb-img").complete && $("lb-img").naturalWidth) $("lb-img").classList.add("ld");
+  warmPhotos(list, lb.n);
   $("lightbox").hidden = false;
   $("strip").querySelectorAll("button")[lb.n]?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "nearest", inline: "center" });
 }
@@ -663,15 +805,18 @@ $("lightbox").addEventListener("touchend", (e) => {
 });
 
 // ---------- Dates ----------
-// A stop can carry "date" ("2014-07-03" or "2014-07-03/2014-07-05"); otherwise dates come from its photos.
+// A stop can carry "date" ("2014-07-03" or "2014-07-03/2014-07-05"); otherwise dates come from its photos and run on
+// to the day of the next stop, so a travel day counts for both (scripts/filing.mjs).
+let daysNow = null; // worked out once per render, as trips change while editing
 function dates(s) {
-  let a, b;
-  if (s.date) [a, b] = String(s.date).split("/");
-  else {
-    const t = stopPhotos(s).map((p) => p.taken).filter(Boolean).sort();
-    if (!t.length) return "";
-    [a, b] = [t[0], t[t.length - 1]];
+  if (daysNow?.trip !== trip) {
+    const own = (x) => [...(x.photos || []), ...(trip.photos || []).filter((p) => p.stop === x.id)].filter(shown);
+    daysNow = { trip, days: stopDays(trip.stops, own) };
+    queueMicrotask(() => { daysNow = null; });
   }
+  const r = daysNow.days[trip.stops.indexOf(s)];
+  if (!r) return "";
+  const [a, b] = [r.from, r.to];
   const d = (x) => { const [y, m, dd] = x.slice(0, 10).split("-").map(Number); return { y, m, d: dd }; };
   const x = d(a), y = b ? d(b) : x;
   if (x.y === y.y && x.m === y.m && x.d === y.d) return `${x.d} ${MONTHS[x.m - 1]}`;
@@ -725,7 +870,7 @@ function renderPanel() {
       ${navViewer()}
       <p class="ui-summary">${n ? `${n} ${n === 1 ? "thing" : "things"} written up` : "Nothing written up yet"}${stopPhotos(s).length ? ` · ${stopPhotos(s).length} ${stopPhotos(s).length === 1 ? "photo" : "photos"}` : ""}${placesOf(s).length ? ` · ${placesOf(s).length} ${placesOf(s).length === 1 ? "place" : "places"} on the map` : ""}</p>
       ${placeChips(s)}
-      ${photosAt === "side" && shownPhotos().length ? sidePhotos(shownPhotos()) : ""}
+      ${photosAt === "side" && !desktop() && shownPhotos().length ? sidePhotos(shownPhotos()) : ""}
       ${sectionsOf(trip).map((sec) => { const v = sectionText(s, sec);
         if (sec.kind === "prose") return v.trim() ? `<section class="ui-section"><h3 class="ui-section-label">${esc(sec.title)}</h3><div class="ui-group tm-prose">${v.trim().split(/\n\s*\n/).map((para) => `<p>${esc(para).replace(/\n/g, "<br>")}</p>`).join("")}</div></section>` : "";
         return v.length ? `<section class="ui-section"><h3 class="ui-section-label">${esc(sec.title)}</h3><ul class="ui-group">${rows(v, s)}</ul></section>` : ""; }).join("")}
@@ -748,6 +893,9 @@ $("panel-body").addEventListener("click", (e) => {
     hero.dataset.photo = k;
     const img = hero.querySelector("img");
     if (p.thumb) hero.style.setProperty("--ph", `url('${p.thumb}')`);
+    // The frame takes the photo's own shape, so a portrait one shows whole.
+    const turned = p.rotate === 90 || p.rotate === 270;
+    if (p.w && p.h) hero.style.aspectRatio = turned ? `${p.h}/${p.w}` : `${p.w}/${p.h}`; else hero.style.removeProperty("aspect-ratio");
     img.classList.remove("ld");
     img.src = p.src;
     img.alt = p.alt || p.caption || "";
@@ -762,8 +910,21 @@ $("panel-body").addEventListener("click", (e) => {
   if ("edit" in b.dataset) window.TM?.openEditor?.();
 });
 
-function setCollapsed(v) { $("panel").classList.toggle("collapsed", v); }
+function setCollapsed(v) { $("panel").classList.toggle("collapsed", v); if (trip) layout(); }
 $("panel-toggle").addEventListener("click", () => { setCollapsed(!$("panel").classList.contains("collapsed")); frame(); });
+// On a phone the sheet also follows a swipe: down (from its handle, or from the top of its content) tucks it away,
+// up brings it back.
+let sheetY = null;
+$("panel").addEventListener("touchstart", (e) => {
+  const atTop = e.target.closest("#panel-toggle") || $("panel-body").scrollTop <= 0 || $("panel").classList.contains("collapsed");
+  sheetY = !desktop() && atTop && e.touches.length === 1 ? e.touches[0].clientY : null;
+}, { passive: true });
+$("panel").addEventListener("touchend", (e) => {
+  if (sheetY == null) return;
+  const dy = e.changedTouches[0].clientY - sheetY, down = $("panel").classList.contains("collapsed");
+  sheetY = null;
+  if ((!down && dy > 60) || (down && dy < -30)) { setCollapsed(!down); frame(); }
+}, { passive: true });
 
 // On a computer the panel can be made wider or narrower by its left edge, or hidden. Remembered on this device.
 const PANEL = { min: 320, def: 440, max: () => Math.min(760, Math.round(innerWidth * 0.6)) };
@@ -772,6 +933,7 @@ const stored = (k) => { try { return localStorage.getItem(k); } catch { return n
 function panelWidth(w, save) {
   w = Math.round(Math.max(PANEL.min, Math.min(PANEL.max(), w)));
   document.documentElement.style.setProperty("--panel-w", w + "px");
+  document.documentElement.style.setProperty("--col-w", w + "px"); // the photos column (option A) keeps the width
   $("panel-resize").setAttribute("aria-valuenow", w);
   if (save) store("tm-panel-w", w);
 }
@@ -783,7 +945,7 @@ function panelOff(off, save = true) {
 }
 panelWidth(+stored("tm-panel-w") || PANEL.def);
 panelOff(stored("tm-panel-off") === "1", false);
-$("panel-hide").addEventListener("click", () => panelOff(true));
+$("panel-hide").addEventListener("click", () => (layNow() ? stories(false, false) : panelOff(true)));
 $("panel-show").addEventListener("click", () => panelOff(false));
 {
   const h = $("panel-resize");
@@ -815,7 +977,7 @@ $("panel-show").addEventListener("click", () => panelOff(false));
 // ---------- Timeline ----------
 function renderTimeline() {
   $("stops").innerHTML = `<li><button data-i="-1"${idx < 0 ? ' aria-current="true"' : ""}><span class="n">·</span>Overview</button></li>` +
-    trip.stops.map((s, i) => `<li><button data-i="${i}" class="${i < idx ? "past" : ""}"${i === idx ? ' aria-current="true"' : ""}><span class="n">${i + 1}</span>${esc(s.short || s.name)}${dates(s) ? ` <span class="d">${esc(dates(s))}</span>` : ""}</button></li>`).join("");
+    trip.stops.map((s, i) => `<li><button data-i="${i}" class="${i < idx ? "past" : ""}"${i === idx ? ' aria-current="true"' : ""}><span class="n">${i + 1}</span><span class="t">${esc(s.short || s.name)}</span>${dates(s) ? ` <span class="d">${esc(dates(s))}</span>` : ""}</button></li>`).join("");
   const cur = $("stops").querySelector('[aria-current="true"]');
   cur?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "nearest", inline: "center" });
   navButtons();
@@ -828,8 +990,13 @@ $("next").addEventListener("click", () => step(1));
 // "stops": next and back move between stops. "journey": they step through each stop's photos in the order taken,
 // the map following each photo, and after a stop's last photo the trip travels on to the next stop (pressing next
 // while it travels skips to the stop). "photos": they step through the open stop's photos and stay there.
-const NAV = [["stops", "Stops"], ["journey", "Journey"], ["photos", "Photos"]];
-let nav = (() => { try { return localStorage.getItem("tm-nav") || "stops"; } catch { return "stops"; } })();
+const NAV = [
+  ["stops", "Stops", "Stop to stop, travelling between them", '<path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11Z"/><circle cx="12" cy="10" r="2.2"/>'],
+  ["journey", "Journey", "Every photo in order, then the next stop", '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8"/>'],
+  ["photos", "Photos", "Just the photos, skipping the travel", '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-9 8"/>'],
+];
+const navIcon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+let nav = (() => { try { const m = localStorage.getItem("tm-nav"); return NAV.some(([k]) => k === m) ? m : "stops"; } catch { return "stops"; } })();
 let pi = -1, lastStep = 0;
 function navList() {
   if (idx < 0) return [];
@@ -839,13 +1006,53 @@ const travelling = () => map.getContainer().classList.contains("tm-travelling");
 function setNav(m) {
   nav = m; pi = -1;
   try { localStorage.setItem("tm-nav", m); } catch {}
-  renderPanel(); navButtons();
+  renderNavPick(); renderPanel(); renderStrip();
 }
+// The three ways to step through a trip, at the top middle: a segmented control with a tooltip on each
+// on a wide screen, and on a phone one pill that opens a menu, where each mode carries its own one-line explanation.
+$("steps").innerHTML = NAV.map(([k, label, tip]) => `<button data-nav="${k}" aria-describedby="steps-tip" data-tip="${esc(tip)}">${label}</button>`).join("");
+$("steps-menu").innerHTML = NAV.map(([k, label, tip, icon]) => `<button role="menuitemradio" data-nav="${k}">${navIcon(icon)}<span><b>${label}</b><small>${esc(tip)}</small></span></button>`).join("");
+function renderNavPick() {
+  const [, label, , icon] = NAV.find(([k]) => k === nav);
+  $("steps").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.nav === nav));
+  $("steps-menu").querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", b.dataset.nav === nav));
+  $("steps-pick").innerHTML = `${navIcon(icon)}<span>${label}</span><svg class="tm-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
+  $("steps-pick").setAttribute("aria-label", `Stepping through: ${label}. Change how next and back step (m)`);
+}
+renderNavPick();
+$("steps").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { setNav(b.dataset.nav); tipOff(); } });
+// Tooltip: shows a moment after the pointer rests on a mode, or at once for keyboard focus.
+let tipTimer = 0;
+function tipOn(b, wait) {
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(() => {
+    const t = $("steps-tip"), box = $("views").getBoundingClientRect(), r = b.getBoundingClientRect();
+    t.textContent = b.dataset.tip;
+    t.hidden = false;
+    t.style.left = `${Math.max(8 - box.left, Math.min(r.left + r.width / 2 - box.left - t.offsetWidth / 2, innerWidth - 8 - box.left - t.offsetWidth))}px`;
+  }, wait);
+}
+function tipOff() { clearTimeout(tipTimer); $("steps-tip").hidden = true; }
+$("steps").addEventListener("pointerover", (e) => { const b = e.target.closest("button"); if (b && e.pointerType === "mouse") tipOn(b, 350); });
+$("steps").addEventListener("pointerleave", tipOff);
+$("steps").addEventListener("focusin", (e) => { const b = e.target.closest("button"); if (b?.matches(":focus-visible")) tipOn(b, 0); });
+$("steps").addEventListener("focusout", tipOff);
+function navMenu(open) {
+  $("steps-menu").hidden = !open;
+  $("steps-pick").setAttribute("aria-expanded", open);
+  if (open) ($("steps-menu").querySelector('[aria-checked="true"]') || $("steps-menu").querySelector("button")).focus({ preventScroll: true });
+}
+$("steps-pick").addEventListener("click", () => navMenu($("steps-menu").hidden));
+$("steps-menu").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { setNav(b.dataset.nav); navMenu(false); $("steps-pick").focus({ preventScroll: true }); } });
+$("steps-menu").addEventListener("keydown", (e) => {
+  const items = [...$("steps-menu").querySelectorAll("button")], n = items.indexOf(document.activeElement);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(n + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus(); }
+  if (e.key === "Escape" || e.key === "Tab") { navMenu(false); if (e.key === "Escape") $("steps-pick").focus(); }
+});
+document.addEventListener("pointerdown", (e) => { if (!$("steps-menu").hidden && !e.target.closest("#views")) navMenu(false); });
 function navButtons() {
   if (!trip) return;
-  const b = $("nav-mode"), list = navList();
-  b.querySelector("span").textContent = NAV.find(([k]) => k === nav)[1];
-  b.title = `Next and back step through: ${{ stops: "stops", journey: "photos, travelling on between stops", photos: "this stop's photos" }[nav]}  (m)`;
+  const list = navList();
   const last = idx >= trip.stops.length - 1;
   // Photos and Journey both carry on to the next stop after its last photo; only the very end stops them.
   $("prev").disabled = idx < 0;
@@ -853,16 +1060,24 @@ function navButtons() {
   $("next").classList.toggle("tm-skip", nav === "journey" && travelling());
   $("next").setAttribute("aria-label", nav === "journey" && travelling() ? "Skip the journey" : nav === "stops" ? "Next stop (→)" : "Next photo (→)");
   $("prev").setAttribute("aria-label", nav === "stops" ? "Previous stop (←)" : "Previous photo (←)");
+  $("ck-prev").disabled = $("prev").disabled;
+  $("ck-next").disabled = $("next").disabled;
+  $("ck-next").querySelector("span").textContent = nav === "journey" && travelling() ? "Skip" : "Next";
+  $("ck-prev").setAttribute("aria-label", $("prev").getAttribute("aria-label"));
+  $("ck-next").setAttribute("aria-label", $("next").getAttribute("aria-label"));
+  $("ck-label").textContent = idx < 0 ? "Overview" : nav !== "stops" && pi >= 0 ? `Photo ${pi + 1} of ${list.length}` : `Stop ${idx + 1} of ${trip.stops.length}`;
 }
-$("nav-mode").addEventListener("click", () => setNav(NAV[(NAV.findIndex(([k]) => k === nav) + 1) % NAV.length][0]));
+const cycleNav = () => setNav(NAV[(NAV.findIndex(([k]) => k === nav) + 1) % NAV.length][0]);
 
 function step(dir) {
   if (!trip) return;
+  stepDir = dir;
   if (nav === "stops") return go(idx + dir);
   // Travelling between stops: next skips to the stop; anything else waits for the journey.
   if (travelling()) { if (dir > 0 && nav === "journey") { stopJourney(); go(idx, true); pi = -1; navButtons(); } return; }
   const now = performance.now();
-  if (now - lastStep < (reduced() ? 150 : 650)) return; // a moment on each photo, so the map can keep up
+  // Photos go as fast as you click; stops still get a moment for the map.
+  if (nav !== "photos" && now - lastStep < (reduced() ? 150 : 650)) return;
   lastStep = now;
   const list = navList();
   // Photos mode steps through the photos and jumps (no journey) to the next or previous stop at either end.
@@ -879,7 +1094,7 @@ function step(dir) {
     if (idx >= 0 && pi < list.length - 1) { pi++; return showNav(); }
     if (idx < trip.stops.length - 1) { go(idx + 1); pi = -1; navButtons(); setTimeout(navButtons, 400); }
   } else {
-    if (pi >= 0) { pi--; return pi < 0 ? (renderPanel(), frame(), navButtons()) : showNav(); }
+    if (pi >= 0) { pi--; return pi < 0 ? (renderPanel(), renderStrip(), frame()) : showNav(); }
     if (idx >= 0) { go(idx - 1); pi = navList().length - 1; if (pi >= 0) showNav(); }
   }
 }
@@ -887,24 +1102,34 @@ function step(dir) {
 // taken (or to its place, or stays on the stop).
 function showNav() {
   const list = navList(), p = list[pi];
-  renderPanel(); navButtons();
+  renderPanel();
   $("panel-body").scrollTop = 0;
-  $("strip").querySelectorAll("button").forEach((b) => b.classList.toggle("on", stripList[+b.dataset.n] === p));
-  // The strip scrolls to the photo by itself here, so the map-follows-the-strip ring stands down (one highlight only).
-  stripMoved = false; stripHere = null; hereLayer.clearLayers();
-  $("strip").querySelectorAll("button.here").forEach((b) => b.classList.remove("here"));
-  $("strip").querySelector("button.on")?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "nearest", inline: "center" });
+  renderStrip(); // the big photo and the line after it move on by one (and so does the card)
   if (!p) return;
+  warmPhotos(list, pi);
   const s = trip.stops[idx], at = p.lat != null ? [p.lat, p.lng] : (() => { const q = placesOf(s).find((x) => x.id === placeOf(p, s)); return q && [q.lat, q.lng]; })();
-  if (at) fit([at], Math.max(Math.round(map.getZoom()), 13)); else frame();
+  // The map follows each photo quickly; clicking fast just pans.
+  if (at) fit([at], Math.max(Math.round(map.getZoom()), 13), 0.45); else frame();
+}
+const warmed2 = new Set();
+function warmPhotos(list, n) {
+  for (const k of [n + 1, n + 2, n + 3, n - 1]) {
+    const q = list[k];
+    if (!q?.src || warmed2.has(q.src)) continue;
+    warmed2.add(q.src);
+    const img = new Image();
+    img.decoding = "async";
+    img.src = q.src;
+  }
 }
 function navViewer() {
   if (nav === "stops" || pi < 0) return "";
+  if (photosAt === "top" || (photosAt === "side" && desktop())) return ""; // the big photo is already on screen
   const list = navList(), p = list[pi];
   if (!p) return "";
   const s = trip.stops[idx], place = placesOf(s).find((x) => x.id === placeOf(p, s));
   const when = p.taken ? (() => { const [y, m, d] = p.taken.slice(0, 10).split("-").map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; })() : "";
-  return `<figure class="tm-viewer"><button class="tm-side-hero tm-ph" data-viewer aria-label="Open photo full size"${ph(p, true)}><img src="${esc(p.src)}" alt="${esc(p.alt || p.caption || "")}"></button>
+  return `<figure class="tm-viewer"><button class="tm-side-hero tm-ph" data-viewer aria-label="Open photo full size"${ph(p)}><img src="${esc(p.src)}" alt="${esc(p.alt || p.caption || "")}"></button>
     <figcaption class="ui-secondary">${esc([p.caption, place?.name, when, `${pi + 1} of ${list.length}`].filter(Boolean).join(" · "))}</figcaption></figure>`;
 }
 $("panel-body").addEventListener("click", (e) => { if (e.target.closest("[data-viewer]")) lightbox(navList(), pi); });
@@ -917,7 +1142,7 @@ function renderTrips() {
   // Edit sits in the top bar too, so it's there with the panel hidden.
   $("edit-open").hidden = trip.access !== "edit";
 }
-$("mode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.mode); });
+$("mode").addEventListener("click", () => setMode(sat() ? "map" : "satellite"));
 $("edit-open").addEventListener("click", () => window.TM?.openEditor?.());
 
 // ---------- Trip picker ----------
@@ -1012,8 +1237,11 @@ function go(i, force) {
   stopJourney();
   // Stepping on to the next stop travels there; jumps, going back and reduced motion just move the map.
   const journeyTo = !force && i === idx + 1 && i >= 0 && !reduced() && legsTo(i).length ? i : -1;
-  if (i !== idx) { focus = null; pi = -1; }
+  if (i !== idx) { focus = null; pi = -1; bigSrc = null; }
   idx = i;
+  // On a phone a stop with photos at the top opens with its sheet tucked away, so the photo, the map and the
+  // place card all show; the stories are a tap or a swipe up away.
+  if (!desktop()) setCollapsed(i >= 0 && photosAt === "top" && stopPhotos(trip.stops[i]).length > 0);
   const hash = idx < 0 ? trip.id : `${trip.id}-${trip.stops[idx].id}`;
   if (location.hash.slice(1) !== hash) history.replaceState(null, "", "#" + hash);
   renderTimeline();
@@ -1114,12 +1342,12 @@ addEventListener("keydown", (e) => {
   if (!$("search").hidden || !$("guide").hidden || !$("picker").hidden || !$("globe").hidden || e.target.matches("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === "ArrowRight" || e.key === "j") step(1);
   else if (e.key === "ArrowLeft" || e.key === "k") step(-1);
-  else if (e.key === "m") $("nav-mode").click();
+  else if (e.key === "m") cycleNav();
   else if (e.key === "e" && trip?.access === "edit") window.TM?.openEditor?.();
   else if (e.key === "Home" || e.key === "o") go(-1);
   else if (e.key === "/") { e.preventDefault(); openSearch(); }
   else if (e.key === "n") window.TM?.openGuide?.();
-  else if (e.key === "]" && desktop()) panelOff(!document.documentElement.classList.contains("tm-panel-off"));
+  else if (e.key === "]" && desktop()) layNow() ? stories(!storiesPinned, !storiesPinned) : panelOff(!document.documentElement.classList.contains("tm-panel-off"));
   else if (e.key === "s") setMode(sat() ? "map" : "satellite");
   else if (e.key === "t" && trips.length) { e.preventDefault(); openPicker(); }
   else if (e.key === "g" && trips.length) openGlobe();

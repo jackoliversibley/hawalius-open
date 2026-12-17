@@ -46,7 +46,7 @@ async function read(files) {
     const p = { file: f, name: f.name, url: URL.createObjectURL(f), model: m?.Model || "Unknown camera",
       lat, lng, raw: taken instanceof Date && !isNaN(taken) ? taken : null, stop: null, manual: false };
     g.photos.push(p);
-    if (++n % 25 === 0) { g.busy = `Reading photos… ${n} of ${list.length}`; render(); }
+    ++n; progress(`Reading photos… ${n} of ${list.length}`, n / list.length);
   }
   for (const p of g.photos) g.cameras[p.model] ||= { shift: 0 };
   datePhotos();
@@ -81,10 +81,24 @@ function suggestStops() {
   }
   g.stops = groups.map((grp, i) => ({ id: "", name: `Stop ${i + 1}`, lat: +grp.centre[0].toFixed(4), lng: +grp.centre[1].toFixed(4), by: null, named: false }));
   groups.forEach((grp, i) => grp.photos.forEach((p) => { p.stop = g.stops[i]; }));
+  placeByPlace();
   placeByTime();
   defaultTravel();
   render();
   nameStops();
+}
+
+// Photos with a location go to the nearest stop as the crow flies, among the stops that cover the day they were
+// taken: a stop runs on to the day you reach the next, so on a travel day each photo goes to whichever end it was
+// nearer (scripts/filing.mjs).
+const guideDays = () => stopDays(g.stops, (s) => g.photos.filter((p) => p.stop === s));
+function placeByPlace() {
+  const days = guideDays();
+  for (const p of g.photos) {
+    if (p.lat == null || p.manual) continue;
+    const near = nearestStop(g.stops, days, [p.lat, p.lng], (p.taken || "").slice(0, 10));
+    if (near) p.stop = near.stop;
+  }
 }
 
 // Photos with a date but no location go to the stop whose photos are nearest in time.
@@ -228,7 +242,7 @@ async function download() {
   files[`trips/${trip.id}.photos.json`] = enc.encode(JSON.stringify(photos.map((x) => x.entry), null, 2) + "\n");
   let n = 0, skipped = 0;
   for (const { p, entry } of photos) {
-    g.busy = `Making web copies… ${++n} of ${photos.length}`;
+    ++n; progress(`Making web copies… ${n} of ${photos.length}`, n / photos.length);
     render();
     try {
       files["public/" + entry.src] = [await resize(p, 1600), { level: 0 }];
@@ -243,13 +257,27 @@ async function download() {
   render();
 }
 
+// Progress while reading or uploading: the bar and its words are updated where they are, so the rest of the guide
+// (the starting point, its place search, the stops) stays usable and keeps what you're typing.
+function progress(text, frac) {
+  if (!g) return;
+  const was = g.busy;
+  g.busy = text; g.frac = frac; g.fracFor = text;
+  const el = $("g-busy"), bar = el?.querySelector(".tm-progress");
+  if (!was || !bar) return render();
+  el.querySelector(".tm-note").textContent = text;
+  bar.style.setProperty("--done", `${Math.round(Math.max(0, Math.min(1, frac)) * 1000) / 10}%`);
+}
+
 // Saving into the hosted site: the trip first (the site checks it and works out the roads), then each photo's web
 // copy and thumbnail, made here so the originals never leave the computer.
 async function save() {
   const { trip, photos } = build();
   g.busy = "Saving the trip…"; g.done = ""; render();
   const put = (url, body, type) => fetch(url, { method: "PUT", headers: { "content-type": type }, body });
-  let r = await put(`api/trips/${trip.id}`, JSON.stringify({ trip, photos: photos.map((x) => x.entry) }), "application/json").catch(() => null);
+  const body = () => JSON.stringify({ trip: build().trip, photos: photos.map((x) => x.entry) });
+  let sent = body();
+  let r = await put(`api/trips/${trip.id}`, sent, "application/json").catch(() => null);
   if (!r?.ok) {
     const e = r ? await r.json().catch(() => ({})) : {};
     g.busy = ""; g.done = `Couldn't save: ${e.error || "the site didn't answer"}.${e.problems ? " " + e.problems.join(" ") : ""}`; render();
@@ -257,7 +285,7 @@ async function save() {
   }
   let n = 0, failed = 0;
   for (const { p, entry } of photos) {
-    g.busy = `Uploading photos… ${++n} of ${photos.length}`; render();
+    ++n; progress(`Uploading photos… ${n} of ${photos.length}`, (n - 1) / photos.length);
     try {
       for (const [src, max] of [[entry.src, 1600], [entry.thumb, 400]]) {
         const res = await put("api/" + src, await resize(p, max), "image/jpeg");
@@ -265,6 +293,9 @@ async function save() {
       }
     } catch { failed++; }
   }
+  // Anything changed while the photos went up (the starting point, the name, a stop) is saved now too.
+  if (g && body() !== sent) await put(`api/trips/${trip.id}`, body(), "application/json").catch(() => null);
+  if (!g) return;
   g.busy = "";
   if (failed) { g.done = `Saved, but ${failed} of ${photos.length} photos didn't upload (often HEIC files this browser can't read). Save again to retry them.`; render(); return; }
   const id = trip.id;
@@ -315,7 +346,7 @@ async function importBackup(file) {
   for (const src of srcs) {
     const body = inZip.get(src.split("/").pop());
     if (!body) { missing++; continue; }
-    g.busy = `Uploading photos… ${++sent} of ${srcs.length}`; render();
+    ++sent; progress(`Uploading photos… ${sent} of ${srcs.length}`, (sent - 1) / srcs.length);
     const res = await fetch("api/" + src, { method: "PUT", headers: { "content-type": "image/jpeg" }, body }).catch(() => null);
     if (!res?.ok) missing++;
   }
@@ -334,10 +365,10 @@ function close() {
 }
 
 function stopRows() {
+  const days = guideDays();
   return g.stops.map((s, i) => {
-    const ph = g.photos.filter((p) => p.stop === s);
-    const t = ph.map((p) => p.taken).filter(Boolean).sort();
-    const when = t.length ? (t[0].slice(0, 10) === t[t.length - 1].slice(0, 10) ? day(t[0]) : `${day(t[0]).replace(/ \d{4}$/, "")} – ${day(t[t.length - 1])}`) : "";
+    const ph = g.photos.filter((p) => p.stop === s), r = days[i];
+    const when = r ? (r.from === r.to ? day(r.from) : `${day(r.from).replace(/ \d{4}$/, "")} – ${day(r.to)}`) : "";
     if (g.editing === i) return `<li class="tm-edit">
       <label class="tm-field"><span>Name</span><input data-name="${i}" value="${esc(s.name)}" autocomplete="off"></label>
       <div class="tm-edit-actions">${i > 0 ? `<button class="ui-button ui-button--text" data-merge="${i}">Merge into ${esc(g.stops[i - 1].name)}</button>` : ""}<button class="ui-button ui-button--text" data-up="${i}"${i ? "" : " hidden"}>Move up</button><button class="ui-button ui-button--text ui-button--destructive" data-remove="${i}">Remove</button></div></li>`;
@@ -354,7 +385,8 @@ function render() {
   $("guide-next").hidden = g.step === 0 && ((!g.photos.length && !g.stops.length && !g.skip) || (!g.photoLocation && g.photos.some((p) => p.lat != null)));
   $("guide-back").textContent = g.step ? "Back" : "Cancel";
   const where = `<p class="ui-summary">Step ${g.step + 1} of ${STEPS.length} · ${STEPS[g.step]}</p>`;
-  const busy = g.busy ? `<div class="ui-group"><div class="ui-skeleton tm-busy"></div><p class="tm-note">${esc(g.busy)}</p></div>` : "";
+  const pct = g.frac == null || g.fracFor !== g.busy ? null : Math.round(Math.max(0, Math.min(1, g.frac)) * 1000) / 10;
+  const busy = g.busy ? `<div class="ui-group" id="g-busy" role="status">${pct == null ? '<div class="ui-skeleton tm-busy"></div>' : `<div class="tm-progress" style="--done:${pct}%"></div>`}<p class="tm-note">${esc(g.busy)}</p></div>` : "";
   const located = g.photos.filter((p) => p.lat != null).length;
   const unplaced = g.photos.filter((p) => !p.stop);
   let html = "";
@@ -382,7 +414,7 @@ function render() {
     html = `${where}<h2 class="ui-title">Check the stops</h2>
       <p>${g.stops.length ? "Suggested from your photos, in the order you got there. Tap a stop to rename, merge or remove it." : "Search for each place you stayed, in order."}</p>
       <div class="ui-group tm-fields"><label class="tm-field"><span>Add a stop</span><input id="g-add" placeholder="Search for a place" autocomplete="off"></label><div class="ui-menu tm-results" id="g-add-results" hidden></div></div>
-      ${g.stops.length ? `<ul class="ui-group">${stopRows()}</ul>` : ""}`;
+      ${g.stops.length ? `<ul class="ui-group">${stopRows()}</ul>` : ""}${busy}`;
   } else if (g.step === 2) {
     html = `${where}<h2 class="ui-title">How did you get there?</h2>
       <p>A guess for each leg from how far it is and whether it crosses the sea. Driving legs follow real roads once the trip is in the repository.</p>
@@ -404,6 +436,7 @@ function render() {
       ${busy}${g.done ? `<div class="ui-group"><p class="tm-note">${esc(g.done)}</p></div>` : ""}
       ${g.busy ? "" : `<div class="tm-actions">${canSave ? `<button class="ui-button ui-button--primary" id="g-save">Save trip</button><button class="ui-button ui-button--text" id="g-download">Download instead</button>` : `<button class="ui-button ui-button--primary" id="g-download">Download trip</button>`}</div>`}`;
   }
+  if (g.step === 2 || g.step === 3) html += busy;
   body.innerHTML = html;
   drawMap();
 }
@@ -425,18 +458,22 @@ function drawMap() {
 }
 
 // ---------- Wiring ----------
-function results(box, list, pick) {
-  box.hidden = !list.length;
-  box.innerHTML = list.map((r, i) => `<button data-i="${i}"><span>${esc(r.name)}</span><span class="ui-secondary">${esc(r.sub)}</span></button>`).join("");
+function results(box, list, pick, q = "") {
+  box.hidden = !list.length && !q;
+  box.innerHTML = list.length ? list.map((r, i) => `<button data-i="${i}"><span>${esc(r.name)}</span><span class="ui-secondary">${esc(r.sub)}</span></button>`).join("")
+    : q ? `<p class="tm-hint">No places match "${esc(q)}". Try a town or an airport.</p>` : "";
   box.onclick = (e) => { const b = e.target.closest("button"); if (b) pick(list[+b.dataset.i]); };
+  box.first = list.length ? () => pick(list[0]) : null;
 }
 let searchTimer;
 function searchInto(input, box, pick) {
   clearTimeout(searchTimer);
   const q = input.value.trim();
   if (q.length < 3) return results(box, [], pick);
+  box.hidden = false; box.first = null;
+  box.innerHTML = '<p class="tm-hint">Searching…</p>';
   searchTimer = setTimeout(async () => {
-    try { results(box, await search(q), pick); } catch { box.hidden = false; box.innerHTML = '<p class="tm-hint">Place search isn\'t available right now.</p>'; }
+    try { if (input.value.trim() === q) results(box, await search(q), pick, q); } catch { box.hidden = false; box.innerHTML = '<p class="tm-hint">Place search isn\'t available right now.</p>'; }
   }, 300);
 }
 
@@ -464,7 +501,7 @@ document.addEventListener("change", (e) => {
     if (first && y) {
       const want = new Date(first); want.setFullYear(y, mo - 1, d);
       g.cameras[m].shift = want - first;
-      datePhotos(); placeByTime(); render();
+      datePhotos(); placeByPlace(); placeByTime(); render();
     }
   } else if (t.dataset.by) { const s = g.stops[+t.dataset.by]; s.by = t.value; if (!["flight", "ferry", "boat"].includes(t.value)) g.road = t.value; drawMap(); }
   else if (t.dataset.photo) { const p = g.photos[+t.dataset.photo]; p.stop = t.value === "" ? null : g.stops[+t.value]; p.manual = true; }
@@ -498,6 +535,8 @@ document.addEventListener("keydown", (e) => {
   if (!g) return;
   if (e.key === "Escape") { e.preventDefault(); if (g.editing >= 0) { g.editing = -1; render(); } else close(); }
   else if (e.key === "Enter" && e.target.dataset?.name) { g.editing = -1; render(); }
+  // Enter in a place search takes the top match.
+  else if (e.key === "Enter" && (e.target.id === "g-start" || e.target.id === "g-add")) { e.preventDefault(); $(`${e.target.id}-results`)?.first?.(); }
 });
 // Photos can also be dropped anywhere while the guide is open.
 addEventListener("dragover", (e) => { if (g) e.preventDefault(); });

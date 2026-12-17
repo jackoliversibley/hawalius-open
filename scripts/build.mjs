@@ -74,7 +74,7 @@ if (!single) {
     // The fonts the Worker sets photo book PDFs in (worker/pdf.js), behind the login gate like everything else.
     cpSync(join(root, "worker/fonts"), join(out, "_data/fonts"), { recursive: true });
   }
-  writeFileSync(join(out, "assets/app.js"), read("src/config.js") + "\n" + read("src/vehicles.js") + "\n" + read("src/sections.js").replace(/^export /gm, "") + "\n" + read("scripts/location.mjs").replace(/^export /gm, "") + "\nwindow.TRAVEL = " + JSON.stringify({ trips: preview ? trips : [], imagery }) + ";\n" + read("src/app.js"));
+  writeFileSync(join(out, "assets/app.js"), read("src/config.js") + "\n" + read("src/vehicles.js") + "\n" + read("src/sections.js").replace(/^export /gm, "") + "\n" + read("scripts/location.mjs").replace(/^export /gm, "") + "\n" + read("scripts/filing.mjs").replace(/^export /gm, "") + "\nwindow.TRAVEL = " + JSON.stringify({ trips: preview ? trips : [], imagery }) + ";\n" + read("src/app.js"));
   html = html
     .replace("<!--styles-->", '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap">\n<link rel="stylesheet" href="assets/app.css">')
     .replace("<!--scripts-->", '<script src="assets/leaflet.js"></script>\n<script src="assets/app.js"></script>\n<script src="assets/guide.js"></script>');

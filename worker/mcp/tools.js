@@ -4,6 +4,7 @@
 import { prepare } from "./jpeg.js";
 import { PHOTO_LOCATION, placePhoto, photoLocationOf } from "../../scripts/location.mjs";
 import { tripRoles } from "../gate/access.js";
+import { stopDays, daysText, nearestStop, stopByTime } from "../../scripts/filing.mjs";
 
 const ID = /^[a-z0-9-]{1,80}$/;
 const BY = ["flight", "campervan", "car", "road", "bus", "train", "ferry", "boat", "walk", "other"];
@@ -32,11 +33,6 @@ const fail = (msg) => { throw new ToolError(msg); };
 
 const slug = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
 const copy = (x) => JSON.parse(JSON.stringify(x));
-const km = (a, b) => {
-  const r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) ** 2;
-  return 12742 * Math.asin(Math.sqrt(h));
-};
 function freeId(base, taken) {
   let id = slug(base) || "item", n = 2;
   const root = id;
@@ -124,6 +120,9 @@ function allPhotos(t) {
     ...t.trip.stops.flatMap((s) => (s.photos || []).map((p) => ({ p, stop: s.id, own: s.id }))),
   ];
 }
+// Each stop's days, from its date or its photos, running on to the next stop's first day (scripts/filing.mjs).
+const photosAt = (t) => (s) => allPhotos(t).filter((x) => x.stop === s.id && !x.p.hidden).map((x) => x.p);
+const daysOf = (t) => stopDays(t.trip.stops, photosAt(t));
 const findPhoto = (t, src) => allPhotos(t).find((x) => x.p.src === src) || fail(`No photo "${src}" in this trip. list_photos shows them.`);
 const photoOut = (origin, x, heroes) => ({
   src: x.p.src, stop: x.stop, place: x.p.at || null, taken: x.p.taken || null, caption: x.p.caption || null, alt: x.p.alt || null,
@@ -186,7 +185,7 @@ export const TOOLS = [
   {
     name: "get_trip",
     title: "Read a trip",
-    description: "A whole trip: its stops in order, each stop's places (points of interest), side trips, how they travelled there, and the writing in each section, with the number of photos per stop and per place. Returns a version to pass back when saving.",
+    description: "A whole trip: its stops in order, each with its days (from its date, or from its photos, running on to the day of the next stop, so a travel day belongs to both), each stop's places (points of interest), side trips, how they travelled there, and the writing in each section, with the number of photos per stop and per place. Returns a version to pass back when saving.",
     inputSchema: { type: "object", properties: { ...TRIP_ID }, required: ["trip_id"] },
     annotations: read,
     async run(c, a) {
@@ -199,11 +198,12 @@ export const TOOLS = [
         if (x.p.at) count[k].places[x.p.at] = (count[k].places[x.p.at] || 0) + 1;
       }
       const { stops, topics, ...head } = t.trip;
+      const days = daysOf(t);
       const overview = Array.isArray(t.trip.overview) ? t.trip.overview
         : topics?.length ? [{ id: "topics", title: "Ongoing topics of chat", kind: "list", items: topics.map((x) => (typeof x === "string" ? x : x.text)) }] : [];
       return {
         version: t.saved, access: t.access, ...head, overview, sections: sectionsOf(t.trip),
-        stops: stops.map(({ photos, ...s }) => ({ ...s, photo_count: count[s.id]?.total || 0, photos_by_place: count[s.id]?.places || {} })),
+        stops: stops.map(({ photos, ...s }, i) => ({ ...s, days: daysText(days[i]), photo_count: count[s.id]?.total || 0, photos_by_place: count[s.id]?.places || {} })),
         unfiled_photos: count["(no stop)"]?.total || 0,
       };
     },
@@ -352,7 +352,7 @@ export const TOOLS = [
           from.photos = from.photos.filter((p) => p !== x.p);
           if (!from.photos.length) delete from.photos;
           (to.photos ||= []).push(x.p);
-        } else if (ch.stop_id && !x.own) x.p.stop = ch.stop_id;
+        } else if (ch.stop_id && !x.own) { x.p.stop = ch.stop_id; x.p.manual = [...new Set([...(x.p.manual || []), "stop"])]; } // filed by hand: kept
       }
       const version = await c.save(t, a.version);
       return { ok: true, changed: (a.changes || []).length, version };
@@ -369,7 +369,7 @@ export const TOOLS = [
         stop_id: { type: "string" },
         name: { type: "string" }, short: { type: "string", description: "A short name for the timeline" },
         lat: { type: "number" }, lng: { type: "number" },
-        date: { type: ["string", "null"], description: "\"2019-04-02\" or \"2019-04-02/2019-04-05\"; null to take dates from the photos" },
+        date: { type: ["string", "null"], description: "\"2019-04-02\" or \"2019-04-02/2019-04-05\"; null to take dates from the photos. A travel day belongs to both stops: the day they left is the last day of this stop and the first of the next" },
         arrive: ARRIVE,
         hero: { type: ["string", "null"], description: "A photo src to lead the stop; null to let the best photo lead" },
         pending: { type: ["string", "null"], description: "A note that the stop is still to be written up; null removes it" },
@@ -722,7 +722,7 @@ export const TOOLS = [
   {
     name: "add_photo",
     title: "Add a photo",
-    description: "Adds one JPEG photo to a trip, from base64 data or an https link to the image. Best for a few photos; for a whole album use the New trip guide on the site. Where it was taken is read from the photo and kept exact, in the trip and in the stored file; the trip's viewers see it only as precisely as the trip allows (exact, about 50 m, or not at all). Without stop_id it goes to the nearest stop within 60 km, or else the stop whose dates match. If the trip hasn't chosen yet and the person is one of its admins, ask them how precisely viewers should see photo locations, and pass it as location.",
+    description: "Adds one JPEG photo to a trip, from base64 data or an https link to the image. Best for a few photos; for a whole album use the New trip guide on the site. Where it was taken is read from the photo and kept exact, in the trip and in the stored file; the trip's viewers see it only as precisely as the trip allows (exact, about 50 m, or not at all). Without stop_id it goes to the nearest stop as the crow flies among the stops whose days include the day it was taken (so a travel day splits by where each photo was), else the nearest within 60 km; a photo with no location goes to the stop whose days match, on a shared day the one with photos closest in time. If the trip hasn't chosen yet and the person is one of its admins, ask them how precisely viewers should see photo locations, and pass it as location.",
     inputSchema: {
       type: "object",
       properties: {
@@ -761,17 +761,13 @@ export const TOOLS = [
       if (raw.length > MAX_PHOTO) fail("The photo is over 8 MB. Send a smaller copy (about 1600 px across is plenty).");
       const img = prepare(raw);
       if (!img) fail("Only JPEG photos for now. Convert HEIC or PNG to JPEG first.");
-      let stop = a.stop_id ? stopOf(t.trip, a.stop_id) : null;
-      if (!stop && img.lat != null) {
-        const near = t.trip.stops.map((s) => [s, km([img.lat, img.lng], [s.lat, s.lng])]).sort((x, y) => x[1] - y[1])[0];
-        if (near && near[1] <= NEAR_KM) stop = near[0];
-      }
+      // Nearest stop as the crow flies among those covering the day it was taken; with no location, by time.
       const taken = a.taken || img.taken;
-      if (!stop && taken) {
-        const day = taken.slice(0, 10);
-        stop = t.trip.stops.find((s) => { const [from, to = from] = String(s.date || "").split("/"); return from && day >= from && day <= to; }) || null;
-      }
-      if (!stop) fail(`Couldn't tell which stop this photo belongs to${img.lat != null ? " (it was taken more than 60 km from every stop)" : ""}. Say which with stop_id.`);
+      const days = daysOf(t);
+      let stop = a.stop_id ? stopOf(t.trip, a.stop_id) : null;
+      if (!stop && img.lat != null) stop = nearestStop(t.trip.stops, days, [img.lat, img.lng], (taken || "").slice(0, 10), NEAR_KM)?.stop || null;
+      if (!stop && taken) stop = stopByTime(t.trip.stops, days, taken, photosAt(t));
+      if (!stop) fail(`Couldn't tell which stop this photo belongs to${img.lat != null ? " (it was taken more than 60 km from every stop, on a day no stop covers)" : ""}. Say which with stop_id.`);
       placeOk(stop, a.place_id);
       if (a.location) t.trip.photoLocation = a.location;
       if (!t.stored) { await c.save(t); t = await c.load(a.trip_id, "edit"); } // photos need the trip saved on the site first

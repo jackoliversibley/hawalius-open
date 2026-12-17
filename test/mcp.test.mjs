@@ -198,6 +198,7 @@ test("the admin tags photos to a place and writes a stop up, saved through the a
   const after = (await tool(call, access_token, "get_trip", { trip_id: "new-zealand" })).structuredContent;
   assert.deepEqual(after.stops[0].stories, ["Arrived", { text: "Went up the tower", at: "sky-tower" }]);
   assert.equal(after.stops[1].sections["what-we-did"], "Wind, the Beehive and a cable car.");
+  assert.ok(after.stops.every((s) => "days" in s), "each stop says which days it covers");
   assert.deepEqual(after.sections.map((s) => s.id), ["what-we-did", "stories"]);
 
   // A stale version is refused rather than overwriting a change made in the app meanwhile.

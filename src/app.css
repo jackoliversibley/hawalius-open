@@ -16,6 +16,7 @@ body { background: var(--ui-canvas); }
 /* Floating bars */
 .tm-top, .tm-timeline {
   position: fixed; left: var(--ui-space-3); right: var(--ui-space-3); z-index: 500;
+  pointer-events: auto;
   display: flex; align-items: center; gap: var(--ui-space-3);
   padding: var(--ui-space-2) var(--ui-space-2) var(--ui-space-2) var(--ui-space-4);
   background: color-mix(in srgb, var(--ui-surface) 84%, transparent);
@@ -23,18 +24,29 @@ body { background: var(--ui-canvas); }
   border: 0.5px solid var(--ui-hairline); border-radius: var(--ui-radius-lg);
   box-shadow: 0 6px 24px rgb(0 0 0 / 0.08);
 }
-.tm-top { top: calc(var(--ui-space-3) + env(safe-area-inset-top)); }
+/* The top bar: the trip's header, the three stepping modes in the middle, and Map or Satellite on the right. On a
+   wide map they share one row; when the map is narrow (phones, or a wide panel) the modes and Map or Satellite drop
+   to a second row, with the modes still centred. app.js keeps --bar-b at the bar's bottom edge for what sits below. */
+.tm-bar { position: fixed; z-index: 500; top: calc(var(--ui-space-3) + env(safe-area-inset-top)); left: var(--ui-space-3); right: var(--ui-space-3); container-type: inline-size; pointer-events: none; }
+.tm-bar-in { display: grid; grid-template-columns: 1fr auto 1fr; grid-template-areas: "head head head" ". views style"; align-items: center; gap: var(--ui-space-2) var(--ui-space-3); }
+.tm-bar .tm-top { position: static; grid-area: head; }
+.tm-views { grid-area: views; position: relative; pointer-events: auto; }
+.tm-style { grid-area: style; justify-self: end; pointer-events: auto; }
+@container (min-width: 780px) {
+  .tm-bar-in { grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); grid-template-areas: "head views style"; }
+}
 .tm-head { flex: 1; min-width: 0; }
 .tm-head h1, .tm-head p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tm-timeline { bottom: calc(var(--ui-space-3) + env(safe-area-inset-bottom)); padding: var(--ui-space-2); gap: var(--ui-space-2); }
 /* The side panel's width, set by dragging its left edge (app.js) and 0 when it is hidden. Registered so it eases. */
 @property --panel-w { syntax: "<length>"; inherits: true; initial-value: 440px; }
-html { --panel-gap: calc(var(--panel-w) + 12px); transition: --panel-w var(--ui-motion-sheet); }
+html { --panel-gap: calc(var(--panel-w) + 24px); transition: --panel-w var(--ui-motion-sheet); }
 html.tm-panel-off { --panel-w: 0px !important; }
 html.tm-resizing { transition: none; cursor: col-resize; user-select: none; }
 @media (max-width: 899px) { html { --panel-gap: 12px; } }
 @media (min-width: 900px) {
-  .tm-top { right: auto; width: auto; max-width: calc(100vw - var(--panel-w) - 220px); }
+  .tm-bar { right: var(--panel-gap); }
+  .tm-bar .tm-top { justify-self: start; max-width: 100%; }
   .tm-head { flex: 0 1 auto; min-width: 150px; max-width: 280px; }
   .tm-timeline { right: var(--panel-gap); }
 }
@@ -63,8 +75,11 @@ html.tm-resizing { transition: none; cursor: col-resize; user-select: none; }
 .tm-panel-body { flex: 1; overflow-y: auto; padding: var(--ui-space-5) var(--ui-space-4) var(--ui-space-8); overscroll-behavior: contain; }
 .tm-grab { display: none; border: 0; background: none; padding: 0; min-height: 24px; }
 @media (min-width: 900px) {
-  .tm-panel { top: 0; right: 0; bottom: 0; width: max(var(--panel-w), 320px); border-left: 0.5px solid var(--ui-hairline); transition: transform var(--ui-motion-sheet); }
-  html.tm-panel-off .tm-panel { transform: translateX(100%); box-shadow: none; }
+  /* The sidebar floats: a rounded sheet inset from the edges, not a box down the side. */
+  .tm-panel { top: var(--ui-space-3); right: var(--ui-space-3); bottom: var(--ui-space-3); width: max(var(--panel-w), 320px); overflow: hidden;
+    background: color-mix(in srgb, var(--ui-canvas) 94%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4);
+    border: 0.5px solid var(--ui-hairline); border-radius: var(--ui-radius-xl); box-shadow: 0 12px 40px rgb(0 0 0 / 0.16); transition: transform var(--ui-motion-sheet); }
+  html.tm-panel-off .tm-panel { transform: translateX(calc(100% + 24px)); box-shadow: none; }
 }
 .tm-resize, .tm-panel-hide, .tm-panel-show { display: none; }
 @media (min-width: 900px) {
@@ -77,7 +92,7 @@ html.tm-resizing { transition: none; cursor: col-resize; user-select: none; }
   .tm-panel-hide svg { width: 18px; height: 18px; }
   .tm-panel-show { display: inline-flex; position: fixed; z-index: 600; right: var(--ui-space-3); top: var(--ui-space-3); width: 112px; justify-content: center; gap: var(--ui-space-2); background: var(--ui-surface); box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); font-weight: 600; }
   .tm-panel-show[hidden] { display: none; }
-  html.tm-panel-off .tm-mode { right: calc(var(--ui-space-3) + 112px + var(--ui-space-2)); }
+  html.tm-panel-off .tm-bar { right: calc(var(--ui-space-3) + 112px + var(--ui-space-2)); }
   .tm-panel-show svg { width: 18px; height: 18px; }
 }
 @media (max-width: 899px) {
@@ -88,9 +103,11 @@ html.tm-resizing { transition: none; cursor: col-resize; user-select: none; }
     transition: transform var(--ui-motion-sheet);
   }
   .tm-panel.collapsed { transform: translateY(calc(100% - 76px - 44px - env(safe-area-inset-bottom))); }
-  .tm-panel.collapsed .tm-panel-body { overflow: hidden; }
-  .tm-grab { display: block; flex: none; }
-  .tm-panel-body { padding-top: var(--ui-space-2); }
+  .tm-panel.collapsed .tm-panel-body { overflow: hidden; opacity: 0; }
+  .tm-panel-body { transition: opacity var(--ui-motion-standard); }
+  /* The handle is a full 44px to tap, though it looks the same. */
+  .tm-grab { display: block; flex: none; min-height: 44px; margin-bottom: -16px; touch-action: none; }
+  .tm-panel-body { padding-top: var(--ui-space-4); }
   .tm-timeline { z-index: 700; }
 }
 
@@ -181,12 +198,39 @@ html.tm-resizing { transition: none; cursor: col-resize; user-select: none; }
 .tm-label.air i { border-radius: 1px; }
 .tm-label.sat { color: #FFFFFF; text-shadow: 0 0 3px #000A, 0 0 2px #000C; }
 
-/* Map or satellite */
-.tm-mode { position: fixed; z-index: 500; top: calc(var(--ui-space-3) + env(safe-area-inset-top)); right: var(--ui-space-3);
-  background: color-mix(in srgb, var(--ui-fill) 88%, transparent); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 6px 24px rgb(0 0 0 / 0.08); }
-.tm-mode > * { min-height: 36px; }
-@media (min-width: 900px) { .tm-mode { right: var(--panel-gap); } }
-@media (max-width: 899px) { .tm-mode { top: calc(76px + env(safe-area-inset-top)); } }
+/* Map or satellite: one toggle, pressed for satellite */
+.tm-style { background: color-mix(in srgb, var(--ui-surface) 84%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
+  border: 0.5px solid var(--ui-hairline); box-shadow: 0 6px 24px rgb(0 0 0 / 0.08); color: var(--ui-ink-2); }
+.tm-style[aria-pressed="true"] { color: var(--ui-accent); }
+.tm-style[hidden] { display: none; }
+.tm-style svg { width: 20px; height: 20px; }
+
+/* Stepping modes (Stops, Journey, Photos): a segmented control on a wide screen, a pill and menu on a phone. */
+.tm-steps { background: color-mix(in srgb, var(--ui-fill) 88%, transparent); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 6px 24px rgb(0 0 0 / 0.08); }
+.tm-steps > * { min-height: 40px; min-width: 84px; cursor: pointer; }
+.tm-steps > [aria-pressed="true"] { background: var(--ui-surface); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.04); }
+.tm-steps > :focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+.tm-steps-pick { display: none; align-items: center; gap: var(--ui-space-2); height: 44px; padding: 0 var(--ui-space-3) 0 var(--ui-space-4); border: 0.5px solid var(--ui-hairline); border-radius: 999px;
+  background: color-mix(in srgb, var(--ui-surface) 84%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.08); color: var(--ui-ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.tm-steps-pick svg { width: 18px; height: 18px; color: var(--ui-accent); }
+.tm-steps-pick .tm-chev { width: 16px; height: 16px; color: var(--ui-ink-2); transition: transform var(--ui-motion-standard); }
+.tm-steps-pick[aria-expanded="true"] .tm-chev { transform: rotate(180deg); }
+.tm-steps-pick:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+@media (max-width: 899px) { .tm-steps { display: none; } .tm-steps-pick { display: inline-flex; } }
+.tm-steps-menu { position: absolute; z-index: 2; top: calc(100% + var(--ui-space-2)); left: 50%; transform: translateX(-50%); width: min(360px, calc(100vw - 2 * var(--ui-space-3))); }
+.tm-steps-menu[hidden] { display: none; }
+.tm-steps-menu button { justify-content: flex-start; align-items: flex-start; gap: var(--ui-space-3); min-height: 52px; padding: var(--ui-space-2) var(--ui-space-3); cursor: pointer; }
+.tm-steps-menu svg { flex: none; width: 20px; height: 20px; margin-top: 2px; color: var(--ui-ink-2); }
+.tm-steps-menu span { display: grid; gap: 2px; min-width: 0; }
+.tm-steps-menu b { font-size: 15px; font-weight: 600; }
+/* Each explanation fits on one line on a phone. */
+.tm-steps-menu small { font-size: 12px; color: var(--ui-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-steps-menu [aria-checked="true"] { background: var(--ui-fill); }
+.tm-steps-menu [aria-checked="true"] svg { color: var(--ui-accent); }
+.tm-tip { position: absolute; z-index: 2; top: calc(100% + var(--ui-space-2)); padding: 6px 10px; border-radius: var(--ui-radius-sm); background: var(--ui-ink); color: var(--ui-canvas);
+  font-size: var(--ui-type-footnote-size); font-weight: 500; white-space: nowrap; pointer-events: none; box-shadow: 0 6px 20px rgb(0 0 0 / 0.16); }
+.tm-tip[hidden] { display: none; }
 :root[data-map-mode="satellite"] .leaflet-control-attribution { background: rgb(0 0 0 / 0.45) !important; color: #E8E8E8; }
 :root[data-map-mode="satellite"] .leaflet-control-attribution a { color: #FFFFFF; }
 
@@ -200,7 +244,8 @@ html.tm-resizing { transition: none; cursor: col-resize; user-select: none; }
 .tm-guide .ui-summary { margin: 0; }
 .tm-done { font-weight: 600; }
 .tm-done[hidden] { display: none; }
-.tm-fields { position: relative; }
+/* The place-search results hang below the fields, so the group mustn't clip them (ui-group hides overflow). */
+.tm-fields { position: relative; overflow: visible; }
 .tm-field { display: flex; align-items: center; gap: var(--ui-space-3); min-height: 44px; padding: 0 var(--ui-space-4); }
 .tm-field + .tm-field { border-top: 0.5px solid var(--ui-hairline); }
 .tm-field > span { flex: 0 0 104px; color: var(--ui-ink-2); }
@@ -259,16 +304,135 @@ html.tm-resizing { transition: none; cursor: col-resize; user-select: none; }
 :root[data-theme="dark"] { --ui-accent: #F2A07B; --ui-on-accent: #121316; }
 
 /* Photo strip across the top of the map: about a third of the screen, scrolls sideways. */
-.tm-strip { position: fixed; z-index: 480; left: var(--ui-space-3); right: var(--ui-space-3); top: calc(var(--ui-space-3) + env(safe-area-inset-top) + 76px);
-  height: 33vh; display: flex; gap: var(--ui-space-2); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: thin; padding-bottom: 2px; }
+.tm-strip { position: fixed; z-index: 480; left: var(--ui-space-3); right: var(--ui-space-3); top: calc(var(--bar-b, 124px) + var(--ui-space-2));
+  height: 33vh; display: flex; gap: var(--ui-space-2); }
 .tm-strip[hidden] { display: none; }
 .tm-strip button { flex: none; height: 100%; padding: 0; border: 0; border-radius: var(--ui-radius-lg); overflow: hidden; background: var(--ui-fill); cursor: zoom-in; scroll-snap-align: start; box-shadow: 0 6px 24px rgb(0 0 0 / 0.18); }
 .tm-strip img { display: block; height: 100%; width: auto; min-width: 120px; max-width: 70vw; object-fit: cover; }
-@media (min-width: 900px) { .tm-strip { right: var(--panel-gap); top: calc(var(--ui-space-3) + 84px); } }
-@media (max-width: 899px) { .tm-strip { height: 24vh; top: calc(124px + env(safe-area-inset-top)); } }
+@media (min-width: 900px) { .tm-strip { right: var(--panel-gap); } }
+/* The big photo, then the rest lined up after it. The line scrolls; the big photo stays. */
+.tm-strip .tm-big { flex: none; height: 100%; width: auto; aspect-ratio: var(--ar, 4 / 3) !important; max-width: 60%; }
+.tm-big img { width: 100%; height: 100%; object-fit: cover !important; }
+.tm-big { position: relative; cursor: zoom-in; }
+.tm-cap { position: absolute; z-index: 2; left: var(--ui-space-2); bottom: var(--ui-space-2); max-width: calc(100% - 16px); padding: 4px 10px; border-radius: 999px; background: rgb(18 19 22 / 0.62); color: #fff;
+  font-size: var(--ui-type-footnote-size); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.tm-more { display: flex; gap: var(--ui-space-2); min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; align-items: flex-start; }
+.tm-more::-webkit-scrollbar { display: none; }
+.tm-strip .tm-more { flex: 1 1 0; height: 100%; }
+.tm-strip .tm-more button { height: 60%; aspect-ratio: 4 / 3; cursor: pointer; }
+.tm-more.fwd { animation: tm-line-fwd 320ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+.tm-more.back { animation: tm-line-back 320ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+@keyframes tm-line-fwd { from { transform: translate(var(--line-x, 48px), var(--line-y, 0)); opacity: 0.6; } }
+@keyframes tm-line-back { from { transform: translate(calc(-1 * var(--line-x, 48px)), calc(-1 * var(--line-y, 0px))); opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) { .tm-more.fwd, .tm-more.back { animation: none; } }
+/* On a phone: the big photo across the width, and the line of small ones under it. */
+@media (max-width: 899px) {
+  .tm-strip { height: auto; flex-direction: column; }
+  .tm-strip .tm-big { align-self: flex-start; max-width: 100%; height: max(150px, 26vh); }
+  .tm-strip .tm-more { flex: none; height: 56px; }
+  .tm-strip .tm-more button { height: 100%; border-radius: var(--ui-radius-md); }
+}
+
+/* Option A: the photos down the right of the map, in the sidebar's place, the next ones moving up as you go. */
+/* No column and no frame: the big photo and the ones after it float on the map at their own shapes. */
+.tm-photocol { display: none; position: fixed; z-index: 590; top: var(--ui-space-3); right: var(--ui-space-3); bottom: var(--ui-space-3); width: max(var(--col-w, 440px), 320px);
+  box-sizing: border-box; padding: 0 32px 0 0; overflow-y: auto; scrollbar-width: none; pointer-events: none; }
+.tm-photocol::-webkit-scrollbar { display: none; }
+.tm-photocol > * { pointer-events: auto; }
+html.tm-lay-side .tm-photocol { display: flex; flex-direction: column; align-items: flex-end; gap: var(--ui-space-3); }
+.tm-photocol .tm-big { flex: none; width: min(100%, calc(58vh * var(--ar, 1.3333))); aspect-ratio: var(--ar, 4 / 3) !important; padding: 0; border: 0;
+  border-radius: var(--ui-radius-lg); box-shadow: 0 10px 32px rgb(0 0 0 / 0.28); }
+.tm-photocol .tm-big img { width: 100%; height: 100%; object-fit: cover !important; }
+.tm-photocol .tm-more { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ui-space-2); overflow: visible; --line-x: 0px; --line-y: 32px; }
+.tm-photocol .tm-more button { aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: var(--ui-radius-md); cursor: pointer; box-shadow: 0 6px 20px rgb(0 0 0 / 0.24); }
+.tm-photocol .tm-more img, .tm-strip .tm-more img { width: 100%; height: 100%; object-fit: cover; display: block; }
+html.tm-lay-side .tm-strip-ctl { top: calc(var(--ui-space-3) + var(--ui-space-2)); right: calc(var(--ui-space-3) + 32px + var(--ui-space-2)); z-index: 595; }
+#strip-top { display: none; }
+.tm-strip-ctl.side #strip-top { display: inline-flex; }
+.tm-strip-ctl.side #strip-side { display: none; }
+.tm-strip-hide { padding: 0 var(--ui-space-3) 0 var(--ui-space-2); }
+/* The photos' own switches show while the pointer is over the photos (press and hold on a phone). */
+.tm-strip-ctl:not(.min) { opacity: 0; transition: opacity var(--ui-motion-standard); }
+.tm-strip:hover ~ .tm-strip-ctl, .tm-photocol:hover ~ .tm-strip-ctl, .tm-strip.tm-hold ~ .tm-strip-ctl, .tm-strip-ctl:hover, .tm-strip-ctl:focus-within { opacity: 1; }
+@media (hover: none) { .tm-strip-ctl:not(.min) { pointer-events: none; } .tm-strip.tm-hold ~ .tm-strip-ctl { pointer-events: auto; } }
+
+/* In both layouts the map has the room the sidebar had (A: the photos take it), and the stories slide in over the
+   right edge while the pointer is there, or stay when pinned. */
+html.tm-lay-side { --panel-gap: calc(max(var(--col-w, 440px), 320px) + 24px); }
+html.tm-lay-top { --panel-gap: 12px; }
+html.tm-lay-side .tm-panel, html.tm-lay-top .tm-panel { width: max(var(--col-w, 440px), 320px); transform: translateX(calc(100% + 24px)); box-shadow: none; }
+html.tm-lay-side.tm-stories .tm-panel, html.tm-lay-top.tm-stories .tm-panel { transform: none; box-shadow: 0 12px 40px rgb(0 0 0 / 0.18); }
+html.tm-lay-side .tm-resize, html.tm-lay-top .tm-resize, html.tm-lay-side .tm-panel-show, html.tm-lay-top .tm-panel-show { display: none !important; }
+html.tm-lay-side.tm-panel-off .tm-bar, html.tm-lay-top.tm-panel-off .tm-bar { right: var(--panel-gap); }
+.tm-stories-tab { position: fixed; z-index: 610; right: 0; top: 50%; transform: translateY(-50%); width: 28px; height: 112px; padding: 0; border: 0; border-radius: 10px 0 0 10px;
+  background: var(--ui-ink); color: var(--ui-canvas); cursor: pointer; font: inherit; font-size: var(--ui-type-footnote-size); font-weight: 600; transition: opacity var(--ui-motion-standard); }
+.tm-stories-tab[hidden] { display: none; }
+.tm-stories-tab span { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); }
+html.tm-stories .tm-stories-tab { opacity: 0; pointer-events: none; }
+.tm-stories-tab:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+
+/* The place card: the place, and the start of its story. */
+.tm-card { position: fixed; z-index: 495; box-sizing: border-box; width: min(440px, calc(100vw - var(--panel-gap) - 24px)); padding: var(--ui-space-3) var(--ui-space-4) var(--ui-space-3);
+  background: color-mix(in srgb, var(--ui-surface) 90%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
+  border: 0.5px solid var(--ui-hairline); border-radius: var(--ui-radius-lg); box-shadow: 0 6px 24px rgb(0 0 0 / 0.08); }
+.tm-card[hidden] { display: none; }
+.tm-card-meta { margin: 0; font-size: var(--ui-type-footnote-size); color: var(--ui-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 64px; }
+.tm-card-title { margin: 2px 0 0; font-size: 17px; font-weight: 600; }
+.tm-card-text { margin: 4px 0 0; font-size: 15px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tm-card-more { margin: 4px 0 0; padding: 0; min-height: 28px; border: 0; background: none; color: var(--ui-accent); font: inherit; font-size: var(--ui-type-footnote-size); font-weight: 600; cursor: pointer; }
+html.tm-lay-side .tm-card { top: calc(var(--bar-b, 86px) + var(--ui-space-2)); left: calc((100vw - var(--panel-gap) + 12px) / 2); transform: translateX(-50%); }
+html.tm-lay-top .tm-card { right: var(--panel-gap); bottom: calc(86px + env(safe-area-inset-bottom)); width: min(400px, 34vw); }
+@media (min-width: 900px) and (max-width: 1199px) { html.tm-lay-top .tm-card { bottom: calc(160px + env(safe-area-inset-bottom)); } }
+@media (max-width: 899px) {
+  .tm-card { left: var(--ui-space-3); right: var(--ui-space-3); width: auto; bottom: calc(76px + 44px + env(safe-area-inset-bottom) + var(--ui-space-2)); cursor: pointer; }
+  .tm-card-text { -webkit-line-clamp: 1; }
+  .tm-card-more { display: none; }
+}
+
+/* A part's Hide switch: shows while the pointer is over the part (press and hold on a phone). */
+.tm-hide { position: absolute; z-index: 3; top: var(--ui-space-2); right: var(--ui-space-2); display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px 0 8px;
+  border: 0; border-radius: 999px; background: var(--ui-ink); color: var(--ui-canvas); font: inherit; font-size: var(--ui-type-footnote-size); font-weight: 600; cursor: pointer;
+  opacity: 0; pointer-events: none; transition: opacity var(--ui-motion-standard); }
+.tm-hide svg, .tm-strip-hide svg { width: 16px; height: 16px; }
+:hover > .tm-hide, :has(:focus-visible) > .tm-hide, .tm-hold > .tm-hide { opacity: 1; pointer-events: auto; }
+.tm-clicker .tm-hide { top: -34px; right: 0; }
+.tm-shows { position: fixed; z-index: 495; left: var(--ui-space-3); bottom: calc(86px + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; gap: var(--ui-space-1); }
+.tm-shows[hidden] { display: none; }
+.tm-shows button { height: 36px; padding: 0 var(--ui-space-3); border: 0.5px solid var(--ui-hairline); border-radius: 999px; background: color-mix(in srgb, var(--ui-surface) 88%, transparent);
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); color: var(--ui-accent); font: inherit; font-size: var(--ui-type-footnote-size); font-weight: 600; cursor: pointer; }
+@media (max-width: 899px) { .tm-shows { bottom: calc(76px + 44px + env(safe-area-inset-bottom) + var(--ui-space-2)); } }
+
+/* Back and Next in the bottom middle of the map, for anyone not using the arrow keys. */
+.tm-clicker { position: fixed; z-index: 500; left: calc((100vw - var(--panel-gap) + 12px) / 2); transform: translateX(-50%); bottom: calc(86px + env(safe-area-inset-bottom));
+  display: flex; align-items: center; gap: var(--ui-space-3); padding: 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--ui-surface) 86%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
+  border: 0.5px solid var(--ui-hairline); box-shadow: 0 6px 24px rgb(0 0 0 / 0.1); }
+.tm-clicker[hidden] { display: none; }
+.tm-clicker > button:not(.tm-hide) { display: inline-flex; align-items: center; gap: 4px; height: 44px; border: 0; border-radius: 999px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.tm-clicker svg { width: 18px; height: 18px; }
+.tm-ck-back { padding: 0 16px 0 10px; background: var(--ui-fill); color: var(--ui-ink); }
+.tm-ck-next { padding: 0 10px 0 16px; background: var(--ui-accent); color: var(--ui-on-accent); }
+.tm-clicker button:disabled { opacity: 0.4; cursor: default; }
+.tm-ck-label { min-width: 96px; text-align: center; font-size: var(--ui-type-footnote-size); color: var(--ui-ink-2); font-variant-numeric: tabular-nums; }
+@media (min-width: 900px) { html.tm-has-clicker .tm-timeline #prev, html.tm-has-clicker .tm-timeline #next { display: none; } }
+#prev span, #next span { display: none; }
+@media (max-width: 899px) {
+  .tm-clicker { display: none !important; }
+  /* On a phone the bar's own buttons say Back and Next. */
+  .tm-timeline #prev, .tm-timeline #next { display: inline-flex; align-items: center; width: auto; padding: 0 14px 0 8px; border-radius: 999px; gap: 2px; font-size: 15px; font-weight: 600; }
+  .tm-timeline #next { padding: 0 8px 0 14px; flex-direction: row-reverse; background: var(--ui-accent); color: var(--ui-on-accent); }
+  .tm-timeline #next:disabled { background: var(--ui-fill); color: var(--ui-ink-3); }
+  #prev span, #next span { display: inline; }
+  .tm-timeline #prev:disabled { opacity: 0.4; }
+  /* Between Back and Next the current stop's name fits, cut short if it must. */
+  .tm-stops li { max-width: 100%; }
+  .tm-stops button { max-width: 100%; }
+  .tm-stops .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tm-stops .d { display: none; }
+}
 
 /* The strip's own buttons (top right of it): move the photos into the sidebar, or minimise them to a small Photos pill. */
-.tm-strip-ctl { position: fixed; z-index: 490; right: calc(var(--ui-space-3) + var(--ui-space-2)); top: calc(var(--ui-space-3) + env(safe-area-inset-top) + 76px + var(--ui-space-2));
+.tm-strip-ctl { position: fixed; z-index: 490; right: calc(var(--ui-space-3) + var(--ui-space-2)); top: calc(var(--bar-b, 124px) + 2 * var(--ui-space-2));
   display: flex; gap: var(--ui-space-1); }
 .tm-strip-ctl[hidden] { display: none; }
 .tm-strip-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--ui-space-1); min-width: 36px; height: 36px; padding: 0 var(--ui-space-2);
@@ -280,13 +444,14 @@ html.tm-resizing { transition: none; cursor: col-resize; user-select: none; }
 .tm-strip-pill { display: none; padding: 0 var(--ui-space-3); }
 .tm-strip-ctl.min #strip-side, .tm-strip-ctl.min #strip-min { display: none; }
 .tm-strip-ctl.min .tm-strip-pill { display: inline-flex; }
-@media (min-width: 900px) { .tm-strip-ctl { right: calc(var(--panel-gap) + var(--ui-space-2)); top: calc(var(--ui-space-3) + 84px + var(--ui-space-2)); } }
-@media (max-width: 899px) { .tm-strip-ctl { top: calc(124px + env(safe-area-inset-top) + var(--ui-space-2)); } }
+@media (min-width: 900px) { .tm-strip-ctl { right: calc(var(--panel-gap) + var(--ui-space-2)); } }
 /* Photos in the sidebar: one big photo, then thumbnails that scroll sideways. */
 .tm-photos-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--ui-space-2); }
 .tm-side-hero, .tm-photos-side button { padding: 0; border: 0; border-radius: var(--ui-radius-lg); overflow: hidden; background: var(--ui-fill); }
-.tm-side-hero { display: block; width: 100%; cursor: zoom-in; }
-.tm-side-hero img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; }
+/* The big photo takes its own shape (from the photo's size), up to most of the screen's height. A portrait photo
+   shows whole, with its own colours blurred either side, never cropped. */
+.tm-side-hero { display: block; width: 100%; aspect-ratio: 3 / 2; max-height: min(72vh, 640px); cursor: zoom-in; }
+.tm-side-hero img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .tm-photos-side { display: flex; gap: var(--ui-space-2); margin-top: var(--ui-space-2); overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-x: contain; scrollbar-width: thin; padding: 2px 2px var(--ui-space-1); }
 .tm-photos-side button { flex: 0 0 auto; width: 88px; scroll-snap-align: start; cursor: pointer; border-radius: var(--ui-radius-md, 10px); }
 .tm-photos-side button[aria-current] { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
@@ -315,11 +480,13 @@ html.tm-resizing { transition: none; cursor: col-resize; user-select: none; }
 .tm-ph:has(img.ld)::after { opacity: 0; animation: none; }
 .tm-ph img { opacity: 0; transition: opacity 360ms ease, transform 600ms cubic-bezier(0.2, 0.7, 0.2, 1); transform: scale(1.015); }
 .tm-ph img.ld { opacity: 1; transform: none; }
+.tm-side-hero img { transition-duration: 160ms, 300ms; }
+.tm-ph img.now { transition: none; }
 .tm-ph img.broken { opacity: 0; }
 .tm-lightbox figure { position: relative; }
 .tm-lightbox figure::before { content: ""; position: absolute; inset: 0; background: var(--ph, none) center / contain no-repeat; filter: blur(16px); opacity: 0.7; transition: opacity 300ms ease; }
 .tm-lightbox figure:has(img.ld)::before { opacity: 0; }
-#lb-img { position: relative; opacity: 0; transition: opacity 320ms ease; }
+#lb-img { position: relative; opacity: 0; transition: opacity 150ms ease; }
 #lb-img.ld { opacity: 1; }
 .tm-strip .tm-ph { width: auto; }
 .tm-strip .tm-ph:not([style*="aspect-ratio"]) { aspect-ratio: 4 / 3; }
@@ -406,14 +573,11 @@ body.tm-editing-nomap #map { opacity: 0; transform: translateY(12px) scale(.96);
 .tm-hero-place { padding: var(--ui-space-3) var(--ui-space-4); }
 .tm-hero-place .tm-hero-row { margin-top: var(--ui-space-2); }
 
-/* Stepping modes (Stops, Journey, Photos) and the photo being shown. */
-.tm-nav-mode { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--ui-space-3); height: 36px; border-radius: 999px; background: var(--ui-fill); font-size: 13px; font-weight: 600; }
-.tm-nav-mode svg { width: 16px; height: 16px; }
+/* The photo being shown while stepping through photos. */
 .tm-viewer { margin: var(--ui-space-3) 0 0; }
 .tm-viewer figcaption { margin-top: var(--ui-space-2); font-size: 13px; }
 .tm-strip button.on { outline: 3px solid var(--ui-accent); outline-offset: -3px; }
 #next.tm-skip { background: var(--ui-accent); color: #fff; }
-@media (max-width: 599px) { .tm-nav-mode span { display: none; } .tm-nav-mode { width: 36px; padding: 0; justify-content: center; } }
 .tm-add-group { background: var(--ui-surface); }
 
 /* Edit trip: Trip and Photos views; the photo browser. */
@@ -709,3 +873,7 @@ body.tm-editing-nomap .tm-browse { grid-template-columns: repeat(auto-fill, minm
   .tm-globe-bar #globe-shade, .tm-globe-bar #globe-edit { margin-top: var(--ui-space-1); }
   .tm-globe-bar::after { content: ""; order: 1; flex-basis: 100%; }
 }
+/* A real progress bar while photos are read or uploaded. */
+.tm-progress { --done: 0%; position: relative; height: 6px; margin: var(--ui-space-4) var(--ui-space-4) 0; border-radius: 3px; background: var(--ui-fill); overflow: hidden; }
+.tm-progress::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--done); border-radius: inherit; background: var(--ui-accent); transition: width 0.3s ease; }
+@media (prefers-reduced-motion: reduce) { .tm-progress::after { transition: none; } }

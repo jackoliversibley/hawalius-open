@@ -358,9 +358,12 @@ function linkPhoto(k, stopId) {
   const q = own ? rest : p;
   delete q.at;
   stopId ? (q.stop = stopId) : delete q.stop;
+  byHand(q);
 }
+// A photo filed by hand keeps its stop: automatic filing (nearest stop, scripts/filing.mjs) never moves it.
+function byHand(p) { p.manual = [...new Set([...(p.manual || []), "stop"])]; }
 
-function fileTo(n, stopId) { const p = e.photos[n]; if (!p || !stopId) return; p.stop = stopId; delete p.at; changed(); render(); }
+function fileTo(n, stopId) { const p = e.photos[n]; if (!p || !stopId) return; p.stop = stopId; byHand(p); delete p.at; changed(); render(); }
 
 let searchTimer;
 function searchPlaces(input) {
@@ -602,7 +605,7 @@ $("editor-body").addEventListener("change", (ev) => {
   else if (el.dataset.move) {
     const { p, own } = photosOf(s)[+el.dataset.move];
     if (own !== undefined) { s.photos.splice(own, 1); if (!s.photos.length) delete s.photos; const to = e.trip.stops.find((x) => x.id === el.value); const { at, ...rest } = p; (to.photos ||= []).push(rest); }
-    else { p.stop = el.value; delete p.at; }
+    else { p.stop = el.value; byHand(p); delete p.at; }
     if (s.hero === p.src) delete s.hero;
   } else return;
   changed();

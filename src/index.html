@@ -10,6 +10,7 @@
 <body>
 <div id="map" aria-label="Map of the trip"></div>
 
+<div class="tm-bar" id="bar"><div class="tm-bar-in">
 <header class="tm-top">
   <div class="tm-head">
     <h1 class="ui-headline"><button class="tm-pick" id="trip-pick" aria-haspopup="dialog" aria-expanded="false" aria-controls="picker" title="Your trips  T"><span id="trip-title">Travel memories</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></h1>
@@ -28,6 +29,16 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span>Edit</span>
   </button>
 </header>
+  <div class="tm-views" id="views">
+    <nav class="ui-segmented tm-steps" id="steps" aria-label="How next and back step through the trip"></nav>
+    <button class="tm-steps-pick" id="steps-pick" aria-haspopup="menu" aria-expanded="false" aria-controls="steps-menu"></button>
+    <div class="ui-menu tm-steps-menu" id="steps-menu" role="menu" aria-label="How next and back step through the trip" hidden></div>
+    <div class="tm-tip" id="steps-tip" role="tooltip" hidden></div>
+  </div>
+  <button class="ui-button ui-button--icon tm-style" id="mode" aria-pressed="false" aria-label="Satellite view (S)" title="Satellite view  S">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg>
+  </button>
+</div></div>
 
 <div class="tm-picker" id="picker" role="dialog" aria-label="Your trips" hidden>
   <input class="tm-picker-q" id="picker-q" placeholder="Search trips, places and stops" autocomplete="off" spellcheck="false" aria-label="Search trips, places and stops">
@@ -61,10 +72,12 @@
   </div>
 </div>
 
+<aside class="tm-photocol" id="photocol" aria-label="Photos from this stop"></aside>
 <div class="tm-strip" id="strip" aria-label="Photos from this stop" hidden></div>
 <div class="tm-strip-ctl" id="strip-ctl" hidden>
   <button class="tm-strip-btn" id="strip-side" aria-label="Move photos to the sidebar" title="Move photos to the sidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
-  <button class="tm-strip-btn" id="strip-min" aria-label="Minimise photos" title="Minimise photos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+  <button class="tm-strip-btn" id="strip-top" aria-label="Move photos over the map" title="Move photos over the map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/></svg></button>
+  <button class="tm-strip-btn tm-strip-hide" id="strip-min" aria-label="Hide photos" title="Hide photos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.6 3.4M6.5 6.6A17 17 0 0 0 2.5 12S6 19 12 19a9.6 9.6 0 0 0 4.3-1"/></svg><span>Hide</span></button>
   <button class="tm-strip-btn tm-strip-pill" id="strip-max" aria-label="Show photos" title="Show photos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-9 8"/></svg><span id="strip-count"></span></button>
 </div>
 
@@ -75,10 +88,6 @@
   <button class="ui-button ui-button--icon tm-lb-next" id="lb-next" aria-label="Next photo (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
 </div>
 
-<nav class="ui-segmented tm-mode" id="mode" aria-label="Map style">
-  <button data-mode="map" title="Map  S">Map</button>
-  <button data-mode="satellite" title="Satellite  S">Satellite</button>
-</nav>
 
 <aside class="tm-panel" id="panel" aria-live="polite">
   <div class="tm-resize" id="panel-resize" role="separator" aria-orientation="vertical" aria-label="Resize the panel (arrow keys; double-click to reset)" tabindex="0"></div>
@@ -89,14 +98,24 @@
 
 <button class="ui-button tm-panel-show" id="panel-show" aria-label="Show the panel" title="Show the panel  ]"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg><span>Details</span></button>
 
+<section class="tm-card" id="card" aria-label="This place" hidden></section>
+
+<div class="tm-clicker" id="clicker" role="group" aria-label="Step through the trip" hidden>
+  <button class="tm-ck-back" id="ck-prev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Back</button>
+  <span class="tm-ck-label" id="ck-label" aria-live="polite"></span>
+  <button class="tm-ck-next" id="ck-next"><span>Next</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+  <button class="tm-hide" data-hide="clicker" aria-label="Hide the Back and Next buttons"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.6 3.4M6.5 6.6A17 17 0 0 0 2.5 12S6 19 12 19a9.6 9.6 0 0 0 4.3-1"/></svg><span>Hide</span></button>
+</div>
+<div class="tm-shows" id="shows" hidden></div>
+<button class="tm-stories-tab" id="stories-tab" aria-controls="panel" aria-expanded="false" hidden><span>Stories</span></button>
+
 <footer class="tm-timeline">
-  <button class="ui-button tm-nav-mode" id="nav-mode" aria-label="What next and back step through"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h6"/></svg><span>Stops</span></button>
   <button class="ui-button ui-button--icon" id="prev" aria-label="Previous stop (←)" title="Previous stop  ←">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg><span>Back</span>
   </button>
   <ol class="tm-stops" id="stops" aria-label="Stops in order"></ol>
   <button class="ui-button ui-button--icon" id="next" aria-label="Next stop (→)" title="Next stop  →">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg><span>Next</span>
   </button>
 </footer>
 
