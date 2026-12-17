@@ -121,7 +121,7 @@ ${rows}
 </ul></section>
 ${support.length ? `<section class="ui-section"><h2 class="ui-section-label">Open for support</h2><ul class="ui-group">${support.map((s) => `<li><a class="ui-row" href="/"><span class="ui-row-main"><span class="ui-row-title">${esc(s.title)}</span><span class="ui-row-meta">View only, until ${esc(clock(s.until))}</span></span>${chevron}</a></li>`).join('')}</ul></section>` : ''}
 <p class="ui-footnote ui-tertiary">You can't see people's trips unless you're on them, or a trip's admins let you view one for 24 hours for support. Support access is view only: nothing can be changed, downloaded, exported or shared.</p>
-<p class="ui-footnote ui-tertiary">Each code is one person: the trips they save belong to it. Admins manage codes and see sign-ins, not people's trips. The owner's admin code is set on the Worker (ADMIN_CODE) and isn't listed here.</p>
+<p class="ui-footnote ui-tertiary">Each code is one person: the trips they save belong to it. Admins manage codes and see sign-ins, not people's trips. The owner's admin code is set where the site runs (ADMIN_CODE) and isn't listed here.</p>
 </main>`);
 }
 

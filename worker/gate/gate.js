@@ -29,7 +29,7 @@ const redirect = (location, cookies = []) => {
   return new Response(null, { status: 303, headers });
 };
 
-const notSetUp = () => doc("Not set up · Hawalius", '<main class="hw-narrow"><h1 class="ui-title">Not set up yet</h1><p class="ui-secondary hw-mt">The site owner needs to set SESSION_SECRET and ADMIN_CODE on the Worker.</p></main>', 503);
+const notSetUp = () => doc("Not set up · Hawalius", '<main class="hw-narrow"><h1 class="ui-title">Not set up yet</h1><p class="ui-secondary hw-mt">The site owner needs to set SESSION_SECRET (32 or more characters) and ADMIN_CODE (12 or more): in .env on their own server, or as secrets on Cloudflare.</p></main>', 503);
 
 export const storeOf = (env, deps = {}) => deps.store || (env.DB ? new D1Store(env.DB) : null);
 

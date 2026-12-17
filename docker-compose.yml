@@ -7,4 +7,9 @@ services:
       - "8787:8787"
     env_file: .env
     volumes:
-      - ./data:/data   # the database and, unless STORAGE=s3, every photo and trip: back this folder up
+      # The database and, unless STORAGE=s3, every photo and trip. A named volume, so the app (which runs as the
+      # unprivileged "node" user) can write to it. Back it up: see README, Docker.
+      - hawalius-data:/data
+
+volumes:
+  hawalius-data:

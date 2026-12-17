@@ -96,6 +96,8 @@ export function serve(env = makeEnv(), port = +(E.PORT || 8787), host = E.HOST |
     catch (e) { console.error(e); if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" }); res.end("Something went wrong"); }
   });
   server.listen(port, host, () => console.log(`Hawalius on http://${host === "0.0.0.0" ? "localhost" : host}:${port}`));
+  if (String(env.SESSION_SECRET || "").length < 32 || String(env.ADMIN_CODE || "").length < 12)
+    console.warn("Not set up yet: set SESSION_SECRET (32+ characters, openssl rand -base64 32) and ADMIN_CODE (12+) in .env. Until then every page says so.");
   // The daily clean-up (deleted trips' photos after 3 days, old sign-in records), as the Worker's cron does.
   const daily = () => cleanUp(env).then((d) => d.trips.length && console.log(`Clean-up: removed ${d.trips.join(", ")}`)).catch((e) => console.error("Clean-up failed", e));
   setTimeout(daily, 60_000);

@@ -170,8 +170,9 @@ an admin invites each person.
 
 - **A code is one person.** Its id is their user id in the app ([`worker/auth.js`](worker/auth.js)), so the trips they
   save are theirs. Each person has a name, an optional email (unique; kept so Google and other sign-ins can be matched
-  to the same person later) and a role. **Admins** (the role, or the owner's `ADMIN_CODE` secret) see everyone's
-  trips and open **/admin**; they tick Admin on the login page and type their code there.
+  to the same person later) and a role. **Admins** (the role, or the owner's `ADMIN_CODE` secret) manage people
+  and codes at **/admin**, but not other people's trips (see below); the owner ticks Admin on the login page and types
+  `ADMIN_CODE` there.
 - **/admin, Login codes:** make a code for someone (one is suggested, such as `harbour-lantern-0417`, or type your
   own of 8+ letters or numbers), add a note, turn it off, give them a new one, or delete it. A code is shown once,
   when it is made: only an HMAC of it is stored, in the database ([`migrations/`](migrations)). Case, spaces and hyphens don't
@@ -306,8 +307,10 @@ and others). A daily clean-up runs inside the server. Run it under systemd, pm2 
 
 ### Docker
 
-`cp .env.example .env`, fill it in, then `docker compose up -d`. Everything it keeps is in `./data`. To update:
-`git pull && docker compose up -d --build`.
+`cp .env.example .env`, fill it in, then `docker compose up -d`. Everything it keeps is in the `hawalius-data`
+volume. To update: `git pull && docker compose up -d --build`. To back it up:
+`docker compose exec hawalius tar -czf - -C /data . > hawalius-backup.tar.gz` (or use `STORAGE=s3`, so only the
+database is in the volume).
 
 ### Cloudflare Workers
 
