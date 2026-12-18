@@ -108,6 +108,12 @@ What each part does:
    no hidden photos, GPS no finer than the trip's setting.
 5. **Pass `version` for long conversations.** Tools that save take an optional `version` (from `get_trip`), so a
    change made in the app meanwhile isn't overwritten.
+6. **Ask for start and end points; don't guess them.** Routes follow the points a trip gives them, so a ferry leg from
+   a guessed point can be routed from the wrong dock, the long way round. For best results the person sets where the
+   trip began and ended (the journey home too, with stops on the way such as an airport) and where each leg started
+   and ended, such as the exact ferry terminals. `create_trip` and `add_stop` say to ask, and `routeChecks` in
+   `tools.js` lists what is still to confirm under `check` in their answers. A tool that sets up journeys should do
+   the same.
 
 ## Testing it
 
