@@ -181,7 +181,7 @@ function build() {
     return { p, entry: { file: p.name, src: `photos/${id}/${base}.jpg`, thumb: `photos/${id}/${base}-thumb.jpg`,
       ...(p.lat != null ? placePhoto({ lat: p.lat, lng: p.lng }, "exact") : {}), ...(p.taken ? { taken: p.taken } : {}),
       ...(p.stop ? { stop: p.stop.id } : {}), ...(p.manual || (p.stop && p.lat == null) ? { manual: ["stop"] } : {}),
-      ...(p.screenshot ? { hidden: true } : {}), ...(g.cameras[p.model]?.shift ? { manual: [...new Set([...(p.manual ? ["stop"] : []), "taken"])] } : {}), ...(p.print || {}) } };
+      ...(p.screenshot || Screenshots.isBlank(p.print) ? { hidden: true } : {}), ...(g.cameras[p.model]?.shift ? { manual: [...new Set([...(p.manual ? ["stop"] : []), "taken"])] } : {}), ...(p.print || {}) } };
   });
   return { trip, photos };
 }

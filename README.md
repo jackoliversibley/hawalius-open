@@ -202,7 +202,8 @@ named after the stop, `photos/<trip id>/<stop id>/`, or `<stop id>--<place id>/`
 Photos appear as a swipeable gallery in the stop's panel and as small pins on the map. Stops get their dates from them.
 
 Screenshots come in hidden: the New trip guide and `npm run photos` hide any file named like a screenshot, tagged
-as one by the phone, or a PNG with no camera, so viewers never see it and Edit trip can show it again ([`scripts/screenshots.mjs`](scripts/screenshots.mjs)).
+as one by the phone, or a PNG with no camera, so viewers never see it and Edit trip can show it again. So do blank
+photos, one colour all over like one taken in a pocket (`isBlank`, from the photo's fingerprint) ([`scripts/screenshots.mjs`](scripts/screenshots.mjs)).
 
 `photos/` and the web copies in `public/photos/<trip id>/` are git-ignored: photos live in the site's storage, not
 git. Run `npm run upload -- --server` (your own server) or `npm run upload` (Cloudflare R2, after `npx wrangler login`

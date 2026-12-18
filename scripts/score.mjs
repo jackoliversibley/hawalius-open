@@ -15,6 +15,7 @@ import { readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
 import { measurePixels, fingerprint, groups } from "./likeness.mjs";
+import { isBlank } from "./screenshots.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 
@@ -38,6 +39,8 @@ async function run() {
       if (!existsSync(file)) { missing++; continue; }
       const m = await measure(file);
       Object.assign(p, fingerprint(m), { w: m.w, h: m.h });
+      // One colour all over (a pocket, a covered lens): hidden, unless "hidden" is in its "manual".
+      if (isBlank(p) && !p.manual?.includes("hidden")) p.hidden = true;
       fresh.add(p);
       done++;
     }

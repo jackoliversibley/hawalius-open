@@ -33,6 +33,21 @@ export function looksLikeScreenshot(p) {
   return SCREENS.some((s) => Math.abs(r - s) < 0.004);
 }
 
+// A blank photo: one colour all over, such as a photo taken in a pocket or with the lens covered, all black or all
+// white (Jack, 18 Dec 2026). Read from a photo's fingerprint (scripts/likeness.mjs): its 4 by 4 tone grid and its
+// contrast. Flat: the grid's brightest and darkest squares are within 16 levels of each other and the photo has
+// almost no contrast. Dark: nearly black and not much contrast, as a pocket is. A night shot has lights in it, so
+// it has the contrast to stay.
+export function isBlank(p) {
+  const v = typeof p?.tone === "string" && /^[0-9a-f]{96}$/i.test(p.tone) ? p.tone.match(/../g).map((c) => parseInt(c, 16)) : null;
+  const contrast = p?.quality?.contrast;
+  if (!v || !Number.isFinite(contrast)) return false;
+  const lum = [];
+  for (let i = 0; i < 48; i += 3) lum.push(0.299 * v[i] + 0.587 * v[i + 1] + 0.114 * v[i + 2]);
+  const mean = lum.reduce((a, b) => a + b, 0) / 16, spread = Math.max(...lum) - Math.min(...lum);
+  return (spread <= 16 && contrast <= 12) || (mean < 20 && contrast <= 15);
+}
+
 // Takes a photo's src out of everything in the trip that points at it.
 export function unlink(trip, src) {
   if (trip.hero === src) delete trip.hero;
