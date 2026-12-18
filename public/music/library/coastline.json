@@ -1,0 +1,18 @@
+{
+  "format": "hawalius-track",
+  "id": "coastline",
+  "title": "Coastline",
+  "artist": "Hawalius",
+  "duration": 86.3,
+  "mime": "audio/mp4",
+  "file": "coastline.m4a",
+  "source": "library",
+  "private": false,
+  "moods": [
+    "upbeat",
+    "happy",
+    "summer"
+  ],
+  "tempo": 116,
+  "beats": "coastline.beats.json"
+}

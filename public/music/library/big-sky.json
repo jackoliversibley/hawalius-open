@@ -1,0 +1,18 @@
+{
+  "format": "hawalius-track",
+  "id": "big-sky",
+  "title": "Big Sky",
+  "artist": "Hawalius",
+  "duration": 96.4,
+  "mime": "audio/mp4",
+  "file": "big-sky.m4a",
+  "source": "library",
+  "private": false,
+  "moods": [
+    "uplifting",
+    "epic",
+    "adventure"
+  ],
+  "tempo": 124,
+  "beats": "big-sky.beats.json"
+}

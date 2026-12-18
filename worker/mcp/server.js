@@ -4,8 +4,9 @@
 import { TOOLS as TRIP_TOOLS, ToolError, context } from "./tools.js";
 import { ADMIN_TOOLS, TRIP_PEOPLE_TOOLS } from "./admin-tools.js";
 import { JOURNAL_TOOLS } from "./journal-tools.js";
+import { SHOW_TOOLS, PROMPTS } from "./show-tools.js";
 
-const EVERYONE = [...TRIP_TOOLS, ...TRIP_PEOPLE_TOOLS, ...JOURNAL_TOOLS];
+const EVERYONE = [...TRIP_TOOLS, ...TRIP_PEOPLE_TOOLS, ...JOURNAL_TOOLS, ...SHOW_TOOLS];
 const TOOLS = [...EVERYONE, ...ADMIN_TOOLS];
 import { bearerUser, challenge, cors } from "../oauth/oauth.js";
 
@@ -19,6 +20,7 @@ Photo locations are kept exact, and you see them exact because you can edit the 
 Ask before removing stops, places or side trips, and before replacing someone's code. Deleting a trip or a person can't be done here: point them to the danger zone in the Hawalius app. A login code is shown once when it is made: give it to the admin and don't repeat it. Write in the person's own voice, in plain language, from what they tell you and what the photos show; don't invent events.
 Trip admins also keep a private journal on their trips (add_journal_entry, list_journal, update_journal_entry, add_journal_photo). When someone talks a journal entry through with you, write it up in their own voice, pin it where it happened, and keep it "only me" unless they say to share it with the trip's admins. Never put journal writing into the trip itself (update_stop and friends), which its Collaborators and Viewers can see.
 Routes follow the points a trip gives them, so set start and end points by hand rather than guessing: when setting up a trip or a stop, ask where the trip began and ended (including the journey home, with stops on the way such as an airport), and where each leg between stops started and ended, such as the exact ferry terminals, stations and airports. A ferry leg from a guessed point can be sent from the wrong dock and the long way round.
+Slideshows and walkthroughs: read slideshow_ideas first. It has ready-made ideas such as someone over the years, birthdays, best of a trip and a year in review, and the steps to follow. list_photo_people shows who is in the photos across trips (for Trip admins), and pick_photos picks the best of each year, trip or stop across every trip, skipping near-copies. Always look at the picks with view_photos and swap out wrong face matches before save_slideshow. Music comes from list_music, and layouts, transitions and timing to the beat are automatic. Save shows for the person only ("me") unless they say otherwise. A slideshow you build as your own artifact can be kept on their Shows shelf with save_show_link. save_walkthrough saves a way to play a trip on its map.
 Pass the version from get_trip when saving after a long conversation, so a change made meanwhile in the app isn't overwritten.`;
 
 const rpc = (id, result) => ({ jsonrpc: "2.0", id, result });
@@ -48,13 +50,22 @@ async function answer(msg, c) {
   switch (msg.method) {
     case "initialize": {
       const asked = msg.params?.protocolVersion;
-      return rpc(msg.id, { protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: { listChanged: false } }, serverInfo: SERVER, instructions: INSTRUCTIONS });
+      return rpc(msg.id, { protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } }, serverInfo: SERVER, instructions: INSTRUCTIONS });
     }
     case "ping": return rpc(msg.id, {});
     case "tools/list": return rpc(msg.id, { tools: (c.user.admin ? TOOLS : EVERYONE).map(strip) }); // people tools only for admins
     case "tools/call": return callTool(msg, c);
     case "resources/list": return rpc(msg.id, { resources: [] });
-    case "prompts/list": return rpc(msg.id, { prompts: [] });
+    case "prompts/list": return rpc(msg.id, { prompts: PROMPTS.map(({ text, ...p }) => p) });
+    case "prompts/get": {
+      const p = PROMPTS.find((x) => x.name === msg.params?.name);
+      if (!p) return rpcError(msg.id, -32602, `Unknown prompt: ${msg.params?.name}`);
+      const args = msg.params?.arguments || {};
+      const missing = (p.arguments || []).filter((x) => x.required && !String(args[x.name] || "").trim()).map((x) => x.name);
+      if (missing.length) return rpcError(msg.id, -32602, `Missing: ${missing.join(", ")}`);
+      const clean = Object.fromEntries(Object.entries(args).map(([k, v]) => [k, String(v).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 120)]));
+      return rpc(msg.id, { description: p.description, messages: [{ role: "user", content: { type: "text", text: p.text(clean) } }] });
+    }
     default: return rpcError(msg.id, -32601, `Method not found: ${msg.method}`);
   }
 }

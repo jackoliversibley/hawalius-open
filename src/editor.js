@@ -77,7 +77,7 @@ function nextPersonId() {
 // Changes the fixes, saves them, and takes the trip's people and best photos from the answer.
 async function faceEdit(fn, done) {
   const ed = e, cur = ed.signals?.edits || {};
-  const edits = { names: { ...cur.names }, merged: { ...cur.merged }, not: structuredClone(cur.not || {}), add: structuredClone(cur.add || {}), made: [...(cur.made || [])], dismissed: [...(cur.dismissed || [])], ...(cur.min ? { min: cur.min } : {}) };
+  const edits = { names: { ...cur.names }, merged: { ...cur.merged }, not: structuredClone(cur.not || {}), add: structuredClone(cur.add || {}), made: [...(cur.made || [])], dismissed: [...(cur.dismissed || [])], ...(cur.min ? { min: cur.min } : {}), ...(cur.born ? { born: { ...cur.born } } : {}) };
   fn(edits);
   ed.facesBusy = true;
   const r = await fetch(`api/trips/${encodeURIComponent(ed.trip.id)}/signals/edits`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(edits) }).catch(() => null);

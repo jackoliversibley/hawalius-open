@@ -37,17 +37,26 @@ const leafletCss = "node_modules/leaflet/dist/leaflet.css", leafletJs = "node_mo
 // An ES module as a plain script for the browser, where what it imports is already a global from an earlier file.
 const browserModule = (f) => read(f).replace(/^import .*$/gm, "").replace(/^export /gm, "");
 // An ES module that imports nothing, as one global object, so its names don't clash with the app's.
+// Its imports of the other namespaces (likeness.mjs, photo-filter.mjs, beats.mjs) are taken from their globals.
+const GLOBALS = { likeness: "Likeness", screenshots: "Screenshots", "photo-filter": "PhotoFilter", beats: "Beats" };
 const browserNamespace = (f, name) => {
-  const src = read(f);
+  const src = read(f).replace(/^import \{([^}]+)\} from "\.\/([\w-]+)\.mjs";$/gm, (m, names, file) => {
+    if (!GLOBALS[file]) throw new Error(`${f}: ${file}.mjs has no browser global`);
+    return `const {${names}} = window.${GLOBALS[file]};`;
+  });
   const names = [...src.matchAll(/^export (?:async )?(?:const|function|let) (\w+)/gm)].map((m) => m[1]);
   return `window.${name} = (() => {\n${src.replace(/^export /gm, "")}\nreturn { ${names.join(", ")} };\n})();`;
 };
+// Slideshows and walkthroughs: the beat finder, the picking and timing (scripts/beats.mjs, scripts/shows.mjs) and the
+// player (src/show.js). The page a show shared by link opens on (src/show-page.js) gets them on their own.
+const showJs = () => [browserNamespace("scripts/beats.mjs", "Beats"), browserNamespace("scripts/shows.mjs", "Shows"), read("src/show.js")];
+const showPlayerJs = () => [browserNamespace("scripts/likeness.mjs", "Likeness"), browserNamespace("scripts/photo-filter.mjs", "PhotoFilter"), ...showJs(), read("src/show-page.js")].join("\n;\n");
 // The globe (src/globe.js) with d3-geo, which it draws with; the app loads it the first time the globe opens.
 const globeJs = () => [read("node_modules/d3-array/dist/d3-array.min.js"), read("node_modules/d3-geo/dist/d3-geo.min.js"), read("src/globe.js")].join("\n;\n");
-const guideJs = () => [read("node_modules/exifr/dist/lite.umd.js"), read("node_modules/fflate/umd/index.js"), read("src/exif.js").replace(/^export /gm, ""), read("scripts/sidecars.mjs").replace(/^export /gm, ""), browserNamespace("scripts/likeness.mjs", "Likeness"), browserNamespace("scripts/screenshots.mjs", "Screenshots"), read("src/guide.js"), read("src/editor.js"), browserNamespace("scripts/photo-filter.mjs", "PhotoFilter"), read("src/photos.js"), browserModule("scripts/export-files.mjs"), read("src/export.js"), read("src/journal.js")].join("\n;\n");
+const guideJs = () => [read("node_modules/exifr/dist/lite.umd.js"), read("node_modules/fflate/umd/index.js"), read("src/exif.js").replace(/^export /gm, ""), read("scripts/sidecars.mjs").replace(/^export /gm, ""), browserNamespace("scripts/likeness.mjs", "Likeness"), browserNamespace("scripts/screenshots.mjs", "Screenshots"), read("src/guide.js"), read("src/editor.js"), browserNamespace("scripts/photo-filter.mjs", "PhotoFilter"), read("src/photos.js"), ...showJs(), read("src/music.js"), read("src/shows.js"), read("src/walk.js"), browserModule("scripts/export-files.mjs"), read("src/export.js"), read("src/journal.js")].join("\n;\n");
 // The one-file build carries its fonts inside it (public/_gate/fonts.css with each file as a data: address).
 const fontsInline = () => read("public/_gate/fonts.css").replace(/url\("(fonts\/[\w-]+\.woff2)"\)/g, (_, f) => `url("data:font/woff2;base64,${readFileSync(join(root, "public/_gate", f)).toString("base64")}")`);
-const styles = ["central-ui/fonts.css", "central-ui/central-ui.css", "central-ui/app.css", "central-ui/base.css", "src/app.css"];
+const styles = ["central-ui/fonts.css", "central-ui/central-ui.css", "central-ui/app.css", "central-ui/base.css", "src/app.css", "src/show.css"];
 let html = read("src/index.html");
 
 if (!single) {
@@ -65,6 +74,8 @@ if (!single) {
   writeFileSync(join(out, "assets/leaflet.js"), read(leafletJs));
   writeFileSync(join(out, "assets/guide.js"), guideJs());
   writeFileSync(join(out, "assets/globe.js"), globeJs());
+  writeFileSync(join(out, "assets/show-player.js"), showPlayerJs());
+  writeFileSync(join(out, "assets/show.css"), ["central-ui/central-ui.css", "central-ui/app.css", "central-ui/base.css", "src/show.css"].map(read).join("\n"));
   const imagery = {};
   if (preview) {
     for (const t of trips) {

@@ -1,0 +1,18 @@
+{
+  "format": "hawalius-track",
+  "id": "night-ferry",
+  "title": "Night Ferry",
+  "artist": "Hawalius",
+  "duration": 111.5,
+  "mime": "audio/mp4",
+  "file": "night-ferry.m4a",
+  "source": "library",
+  "private": false,
+  "moods": [
+    "dreamy",
+    "calm",
+    "evening"
+  ],
+  "tempo": 80,
+  "beats": "night-ferry.beats.json"
+}

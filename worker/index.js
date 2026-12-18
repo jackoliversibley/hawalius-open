@@ -21,6 +21,7 @@ import { journalApi } from "./journal.js";
 import { backfill, FIELDS as LIKENESS } from "./likeness.js";
 import { readSignals, signalsApi } from "./signals.js";
 import { applyBest } from "../scripts/likeness.mjs";
+import { showsApi, sharedShow } from "./shows.js";
 
 // A viewer never gets photo locations finer than the trip's setting; collaborators and admins get them exactly.
 function forViewer(t) {
@@ -61,6 +62,17 @@ export async function builtIn(env, request) {
     builtInCache = res.ok ? new Map((await res.json()).map((t) => [t.id, t])) : new Map();
   } catch { builtInCache = new Map(); }
   return builtInCache;
+}
+
+// Any trip by id, saved or built in: { trip, photos, owner }, or null.
+export async function loadAnyTrip(env, built, id) {
+  if (!ID.test(String(id || ""))) return null;
+  const rec = await record(env, id);
+  if (rec) return { trip: rec.trip, photos: rec.photos || [], owner: built.has(id) ? "admin" : rec.owner };
+  const b = built.get(id);
+  if (!b) return null;
+  const { photos = [], routes, ...trip } = b;
+  return { trip, photos, owner: "admin" };
 }
 
 export async function record(env, id) {
@@ -144,6 +156,12 @@ export async function api(request, env, url, user, deps) {
   const built = await builtIn(env, request);
   // A trip's owner: whoever saved it, or the admin for a built-in trip. A saved copy of a built-in trip stays the admin's.
   const ownerOf = (id, rec) => (built.has(id) ? "admin" : rec?.owner);
+  // Music and the Shows shelf (worker/shows.js).
+  if (parts[0] === "music" || parts[0] === "shows") {
+    const loadTrip = (tid) => loadAnyTrip(env, built, tid);
+    const out = await showsApi(request, env, parts, user, json, { can, loadTrip, ownerOf: async (tid) => (await loadTrip(tid))?.owner || null });
+    if (out) return out;
+  }
 
   if (parts[0] === "trips" && parts.length === 1 && method === "GET") {
     const list = await env.MEDIA.list({ prefix: "trips/" });
@@ -282,6 +300,7 @@ async function answer(request, env, deps = {}) {
     // Claude and other MCP clients: /mcp takes an OAuth token (worker/mcp/, worker/oauth/), not the session cookie.
     if (url.pathname === "/mcp") return mcp(request, env, deps, { api, builtIn, record, tripAccess, makeShare });
     // Temporary photo links made by the MCP server's share_photos: open without a login code until they expire.
+    if (url.pathname.startsWith("/shared/show/")) { const built = await builtIn(env, request); return (await sharedShow(request, env, (id) => loadAnyTrip(env, built, id))) || new Response("Not found", { status: 404 }); }
     if (url.pathname.startsWith("/shared/")) return shared(request, env);
     const signIn = await oauth(request, env, deps);
     if (signIn) return signIn;

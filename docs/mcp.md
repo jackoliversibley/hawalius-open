@@ -38,6 +38,7 @@ Claude ──POST /mcp (Bearer token)──▶ worker/mcp/server.js   JSON-RPC: 
 | `worker/mcp/tools.js` | trip, stop, place and photo tools, and `context()`: the helpers every tool gets |
 | `worker/mcp/admin-tools.js` | people and codes (site admins), and a trip's people (its Trip admins) |
 | `worker/mcp/journal-tools.js` | the private journal, through `/api/journal` |
+| `worker/mcp/show-tools.js` | slideshows, music and walkthroughs (`slideshow_ideas`, `find_photos`, `pick_photos`, `save_slideshow`, `save_walkthrough`...), and the MCP prompts |
 | `worker/mcp/jpeg.js` | reading and rewriting JPEGs: GPS, dates, thumbnails for `view_photos` |
 | `worker/oauth/` | registration, consent page, tokens |
 | `test/mcp.test.mjs` | the whole flow, from registering a client to calling tools |
@@ -145,7 +146,7 @@ connector. Turn the tunnel off afterwards.
 
 ## Things worth adding
 
-- **Resources and prompts.** The server answers `resources/list` and `prompts/list` with empty lists. A prompt such as
-  "write up a stop from its photos" would give people a one-click start.
+- **Resources and more prompts.** `resources/list` is empty. `prompts/list` has the slideshow prompts
+  (`worker/mcp/show-tools.js`); one such as "write up a stop from its photos" would give people another one-click start.
 - **More of the app as tools:** vehicles and colours, exporting a photo book, the globe's countries visited.
 - **Bulk photo import from a link** to a shared album, where a photo service allows it.

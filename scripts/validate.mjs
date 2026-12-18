@@ -1,3 +1,5 @@
+import { checkWalkthroughs } from "./shows.mjs";
+
 const BY = ["flight", "campervan", "car", "road", "bus", "train", "ferry", "boat", "walk", "other"];
 const point = (p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number") && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180;
 
@@ -92,6 +94,7 @@ export function validate(t) {
       || (b.who !== undefined && (!Array.isArray(b.who) || b.who.length > 50 || b.who.some((x) => !/^[a-z0-9-]{1,40}$/.test(x)))))
       at("bestOf", 'use { "quality", "apple", "aesthetic", "people", "favourite": whole numbers 0 to 100, "docs": true or false, "who": ["<person id>", ...] }');
   }
+  for (const x of checkWalkthroughs(t.walkthroughs, t)) at("walkthroughs", `${x} (see Walkthroughs in docs/trip-format.md)`);
   if (t.lines !== undefined) {
     const l = t.lines;
     if (typeof l !== "object" || ["travelled", "ahead"].some((k) => l[k] !== undefined && !/^#[0-9a-f]{6}$/i.test(l[k])) || (l.style !== undefined && !["solid", "dashed", "dotted"].includes(l.style)))

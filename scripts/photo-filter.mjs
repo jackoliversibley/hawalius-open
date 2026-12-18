@@ -57,7 +57,7 @@ export function crowd(signals) {
       keyOf.set(`${trip}|${q.id}`, key);
       if (!people.has(key)) people.set(key, { key, name, members: [], photos: 0, face: null, named: !!name, made: false });
       const x = people.get(key);
-      x.members.push({ trip, id: q.id, face: q.face || null, photos: q.photos || 0, dismissed: !!q.dismissed, min: sig.min || 3 });
+      x.members.push({ trip, id: q.id, face: q.face || null, ...(q.born ? { born: q.born } : {}), photos: q.photos || 0, dismissed: !!q.dismissed, min: sig.min || 3 });
       x.photos += q.photos || 0;
       if (made.has(q.id)) x.made = true;
     }
@@ -66,7 +66,7 @@ export function crowd(signals) {
     const pic = [...x.members].sort((a, b) => !!b.face - !!a.face || b.photos - a.photos).find((m) => m.face);
     const dismissed = x.members.every((m) => m.dismissed);
     const live = x.members.filter((m) => !m.dismissed);
-    return { ...x, face: pic ? { trip: pic.trip, id: pic.face } : null, dismissed,
+    return { ...x, born: x.members.find((m) => m.born)?.born || null, face: pic ? { trip: pic.trip, id: pic.face } : null, dismissed,
       photos: live.length ? live.reduce((n, m) => n + m.photos, 0) : x.photos,
       suggested: !dismissed && !x.named && !x.made && live.some((m) => m.photos >= m.min) };
   }).sort((a, b) => b.photos - a.photos || (a.name || "~").localeCompare(b.name || "~") || a.key.localeCompare(b.key));

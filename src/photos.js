@@ -262,6 +262,7 @@ function personHead(x, count) {
     <button class="ui-button ui-button--text" data-pm-view="people">All people</button>
     <span class="tm-face tm-face-big">${face(x)}</span>
     <label class="tm-field tm-person-field"><span>Name</span><input data-pm-name="${esc(x.key)}" value="${esc(x.name || "")}" placeholder="Who is this?" maxlength="60" autocomplete="off"></label>
+    ${x.name ? `<label class="tm-field tm-person-field"><span>Birthday</span><input type="date" data-pm-born="${esc(x.key)}" value="${esc(/^\d{4}-\d\d-\d\d$/.test(x.born || "") ? x.born : "")}" max="${new Date().toISOString().slice(0, 10)}" aria-label="${esc(x.name)}'s birthday, for ages in slideshows"></label>` : ""}
     ${others.length ? `<select class="tm-select" data-pm-merge="${esc(x.key)}" aria-label="Merge with someone else">${opt("", "Same person as…")}${others.map((y) => opt(y.key, `${y.name || "Unnamed"} (${y.photos})`)).join("")}</select>` : ""}
     ${x.dismissed ? "" : `<button class="ui-button ui-button--text tm-pm-dismiss" data-pm-dismiss="${esc(x.key)}">Dismiss</button>`}${busy}
     </div>
@@ -273,7 +274,7 @@ function personHead(x, count) {
 // people back from the answer.
 const editsOf = (sig) => {
   const cur = sig?.edits || {};
-  return { names: { ...cur.names }, merged: { ...cur.merged }, not: copy(cur.not || {}), add: copy(cur.add || {}), made: [...(cur.made || [])], dismissed: [...(cur.dismissed || [])], ...(cur.min ? { min: cur.min } : {}) };
+  return { names: { ...cur.names }, merged: { ...cur.merged }, not: copy(cur.not || {}), add: copy(cur.add || {}), made: [...(cur.made || [])], dismissed: [...(cur.dismissed || [])], ...(cur.min ? { min: cur.min } : {}), ...(cur.born ? { born: { ...cur.born } } : {}) };
 };
 async function faces(label, trips, change, done) {
   pm.busy = label; pm.msg = ""; render();
@@ -302,6 +303,13 @@ function follow(m) {
   pm.people = [k];
 }
 
+// A birthday, so slideshows can say "Ada, aged 6". Kept with the people fixes of every trip they're in, so only
+// those trips' admins see it; the date itself is never shown in a show.
+function setBorn(key, date) {
+  const x = crowd().get(key);
+  if (!x || (date || "") === (x.born || "")) return;
+  faces("Saving…", tripIds(x), (ed, sig, trip) => { ed.born ||= {}; for (const id of idsIn(x, trip)) { if (date) ed.born[id] = date; else delete ed.born[id]; } }, () => { pm.msg = date ? `Saved ${x.name}'s birthday.` : ""; });
+}
 // Names someone in every trip they're in (an empty name takes it away).
 function rename(key, name) {
   const x = crowd().get(key);
@@ -442,6 +450,7 @@ $("pm").addEventListener("change", (ev) => {
   if (el.id === "pm-from" || el.id === "pm-to") { pm[el.id === "pm-from" ? "from" : "to"] = el.value; return render(); }
   if ("pmMove" in d && el.value) return move(el.value);
   if ("pmName" in d) return rename(d.pmName, el.value.trim().slice(0, 60));
+  if ("pmBorn" in d) return setBorn(d.pmBorn, el.value);
   if ("pmMerge" in d && el.value) return merge(d.pmMerge, el.value);
   if ("pmTag" in d && el.value) {
     if (el.value !== "+") return tag(el.value);
