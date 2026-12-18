@@ -854,17 +854,27 @@ body.tm-editing-nomap .tm-browse { grid-template-columns: repeat(auto-fill, minm
 .tm-globe-sheet[hidden] { display: none; }
 .tm-globe-sheet .tm-picker-q { margin: 0; }
 .tm-globe-sheet-head { display: flex; align-items: center; justify-content: space-between; }
+/* Edit countries by country or by year. */
+.tm-globe-mode { display: grid; }
+.tm-globe-yearpick { display: flex; align-items: center; justify-content: center; gap: var(--ui-space-3); }
+.tm-globe-yearpick[hidden] { display: none; }
+.tm-globe-yearpick .tm-pill { width: 44px; height: 44px; padding: 0; font-size: 22px; }
+.tm-globe-ysel { all: unset; box-sizing: border-box; width: 96px; height: 44px; border-radius: var(--ui-radius-md); background: var(--ui-fill); color: var(--ui-ink); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
+.tm-globe-ysel:focus-visible { outline: 2px solid var(--ui-accent); }
+.tm-globe-ysel::-webkit-inner-spin-button { display: none; }
 .tm-globe-list { overflow-y: auto; margin: 0 calc(-1 * var(--ui-space-2)); overscroll-behavior: contain; }
 .tm-country { display: flex; align-items: center; gap: var(--ui-space-3); min-height: 44px; padding: 0 var(--ui-space-2); border-radius: var(--ui-radius-md); cursor: pointer; font-size: 15px; color: var(--ui-ink); }
 .tm-country:hover { background: var(--ui-fill); }
 .tm-country input { width: 20px; height: 20px; accent-color: var(--ui-accent); flex: none; }
 .tm-country small { margin-left: auto; font-size: 13px; color: var(--ui-ink-2); }
-.tm-country-row { display: flex; align-items: center; gap: var(--ui-space-2); padding-right: var(--ui-space-2); }
+.tm-country-row { display: flex; flex-wrap: wrap; align-items: center; padding-right: var(--ui-space-2); }
 .tm-country-row .tm-country { flex: 1; min-width: 0; }
-.tm-country-year { all: unset; box-sizing: border-box; width: 64px; height: 32px; padding: 0 8px; border-radius: var(--ui-radius-md); background: var(--ui-fill); color: var(--ui-ink); font-size: 14px; font-variant-numeric: tabular-nums; text-align: center; }
-.tm-country-year::placeholder { color: var(--ui-ink-3); }
-.tm-country-year:focus-visible { outline: 2px solid var(--ui-accent); }
-.tm-country-year::-webkit-inner-spin-button { display: none; }
+/* Every year you went, under the country's name, lined up with it. */
+.tm-country-years { all: unset; box-sizing: border-box; flex: 1 0 calc(100% - 40px); margin: 0 0 var(--ui-space-2) 40px; height: 32px; padding: 0 8px; border-radius: var(--ui-radius-md); background: var(--ui-fill); color: var(--ui-ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+.tm-country-years::placeholder { color: var(--ui-ink-3); }
+.tm-country-years:focus-visible { outline: 2px solid var(--ui-accent); }
+/* Typing in a box under 16px makes iOS zoom the page in. */
+@media (max-width: 899px) { .tm-country-years { font-size: 16px; } }
 /* Your travels by year: a big year that ticks over, the countries new that year, and a scrubber. */
 .tm-globe-time { position: absolute; left: 50%; bottom: calc(var(--ui-space-5) + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(560px, calc(100vw - 2 * var(--ui-space-4))); display: flex; flex-direction: column; align-items: center; gap: var(--ui-space-1); pointer-events: none; }
 .tm-globe-time[hidden] { display: none; }

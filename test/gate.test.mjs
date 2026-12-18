@@ -832,7 +832,10 @@ test("countries visited are each person's own, saved from the globe", async () =
   assert.deepEqual(await (await call("/api/me/countries", { headers: { Cookie: sam } })).json(), { add: [], remove: [] });
   const put = await call("/api/me/countries", { method: "PUT", headers: { Cookie: sam, ...json }, body: JSON.stringify({ add: ["Japan", "Japan", 5, "South Korea"], remove: ["France"], years: { Japan: 2019, "South Korea": "2019", Peru: 1066 }, extra: 1 }) });
   assert.equal(put.status, 200);
-  assert.deepEqual(await (await call("/api/me/countries", { headers: { Cookie: sam } })).json(), { add: ["Japan", "South Korea"], remove: ["France"], years: { Japan: 2019 } });
+  assert.deepEqual(await (await call("/api/me/countries", { headers: { Cookie: sam } })).json(), { add: ["Japan", "South Korea"], remove: ["France"], years: { Japan: [2019] }, skip: {} });
+  // Every year a country was visited: years typed by hand, and trip years taken off (skip).
+  const many = await call("/api/me/countries", { method: "PUT", headers: { Cookie: sam, ...json }, body: JSON.stringify({ add: ["Japan"], years: { Japan: [2024, 2019, 2019, "2020", 1066] }, skip: { "United States of America": [2015], Peru: [] } }) });
+  assert.deepEqual(await many.json(), { add: ["Japan"], remove: [], years: { Japan: [2019, 2024] }, skip: { "United States of America": [2015] } });
   assert.ok(kept.has("people/c1/countries.json"));
   assert.equal((await call("/api/me/countries", { headers: {} })).status, 401);
 });
