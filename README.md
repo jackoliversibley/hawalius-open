@@ -381,6 +381,32 @@ The plan, so the people model is ready for it: an `identities` table (provider, 
 `login_codes`. Signing in with Google matches a verified email to a person an admin has already added (no self sign-up),
 then sets the same `hw_session` cookie. Codes keep working, so people without Google can still sign in.
 
+## Shows, music and walkthroughs
+
+- **Shows** (the play button in the top bar, or W): slideshows made in Hawalius or by Claude, and saved links to pages
+  made elsewhere, such as a claude.ai artifact. A slideshow is `shows/<id>.json` in the media store ([`worker/shows.js`](worker/shows.js),
+  [`scripts/shows.mjs`](scripts/shows.mjs)). It can be seen by its maker only (the default), by everyone who can see
+  all its trips, or by anyone with its link (`/shared/show/<id>.<token>`, turned off by changing who can watch).
+  Hidden photos, screenshots, face data and birthdays never go into one, and locations follow each trip's
+  `photoLocation`.
+- **Slides** are laid out from the photos' shapes and groups (one, two side by side, one big and two small, four,
+  a mosaic, a title card or a map moment), with cuts, crossfades, pushes, zooms and grid builds, and change on the
+  music's downbeats, with title cards on phrase starts.
+- **Built-in music:** six original tracks (calm, upbeat, nostalgic, playful, dreamy, uplifting) in
+  `public/music/library/`, made from scratch by [`scripts/compose-music.mjs`](scripts/compose-music.mjs) (a small
+  synthesiser, no samples), so they are the site's own and free to use in shows, links and exports. Their music maps
+  are exact. Anyone signed in can pick them. Run `node scripts/compose-music.mjs` (needs ffmpeg) after changing a
+  track or adding one to `SONGS`.
+- **Music** is `music/<owner>/<id>.m4a` (or `.mp3`) with `<id>.json` beside it. Each person's tracks are private;
+  site admins also get `music/admin/`. Upload in the music picker (up to 25 MB). The first play works out the beats in
+  the browser ([`scripts/beats.mjs`](scripts/beats.mjs)) and saves them as `<id>.beats.json`. Others hear a track
+  only inside a show or walkthrough it is part of.
+- **Birthdays:** in the Photo manager, a named person's Birthday gives "Ada, aged 6" captions and the
+  "Birthdays over the years" idea. It is kept in each trip's people edits, which only its Trip admins can read.
+- **Walkthroughs:** on a trip's map, Walkthrough plays the trip with its photos beside the map, from saved
+  `walkthroughs` in the trip file (Create walkthrough: hero only, top 1 to 10 or all photos per stop, which stops,
+  where photos sit, journey, pace and music).
+
 ## Connect Claude (MCP)
 
 Hawalius is also a remote MCP server at `https://<your site>/mcp`, so you can work on your trips from Claude: look at
@@ -412,6 +438,12 @@ To change it or add a tool, see [docs/mcp.md](docs/mcp.md).
 - **Journal:** `add_journal_entry`, `list_journal`, `update_journal_entry` and `add_journal_photo`, for a trip's
   Trip admins ([`worker/mcp/journal-tools.js`](worker/mcp/journal-tools.js)), through `/api/journal` with the same
   rules as the app (see Private journal). No tool deletes an entry.
+- **Slideshows and walkthroughs** ([`worker/mcp/show-tools.js`](worker/mcp/show-tools.js)): `slideshow_ideas`,
+  `list_photo_people`, `set_person_details` (a birthday), `find_photos` and `pick_photos` (across trips, by people,
+  dates, places, tags and scores, one or two of the best per year, age, trip or place, near-copies dropped),
+  `list_music`, `list_shows`, `save_slideshow`, `save_show_link` (a claude.ai artifact or any page) and
+  `save_walkthrough`. The server's instructions and its MCP prompts (`person_over_the_years`, `birthdays`,
+  `trip_highlights`, `year_in_review`) carry the recipe, so any Claude gets it without a skill.
 - **Photos through MCP** are JPEG, up to 8 MB each, as base64 or an https link. The date and place are read from the
   photo to file it under the nearest stop (within 60 km) or the stop whose dates match. The first time, Claude asks how
   precisely the trip keeps photo locations (`photoLocation`: `exact`, `50m` or `none`), and it is remembered for the

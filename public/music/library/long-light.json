@@ -1,0 +1,18 @@
+{
+  "format": "hawalius-track",
+  "id": "long-light",
+  "title": "Long Light",
+  "artist": "Hawalius",
+  "duration": 110.2,
+  "mime": "audio/mp4",
+  "file": "long-light.m4a",
+  "source": "library",
+  "private": false,
+  "moods": [
+    "calm",
+    "gentle",
+    "reflective"
+  ],
+  "tempo": 72,
+  "beats": "long-light.beats.json"
+}

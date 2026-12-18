@@ -25,6 +25,22 @@
     "docs": true,
     "who": []
   },
+  "walkthroughs": [
+    {
+      "id": "highlights",
+      "name": "Highlights",
+      "kind": "highlights",
+      "photos": "hero",
+      "top": 1,
+      "place": "right",
+      "journey": "draw",
+      "pace": "beat",
+      "layouts": "one",
+      "music": null,
+      "show": { "captions": true, "places": true, "dates": true, "writing": false },
+      "default": true
+    }
+  ],
   "lines": {
     "travelled": "#B4441C",
     "ahead": "#8E8E93",

@@ -1246,6 +1246,7 @@ function renderTrips() {
   // Edit sits in the top bar too, so it's there with the panel hidden.
   $("edit-open").hidden = trip.access !== "edit";
   $("photos-open").hidden = false;
+  $("walk-open").hidden = false;
 }
 $("mode").addEventListener("click", () => setMode(sat() ? "map" : "satellite"));
 $("edit-open").addEventListener("click", () => window.TM?.openEditor?.());
@@ -1255,6 +1256,9 @@ function openPhotos() {
   window.TM?.openPhotos?.({ trips: [trip.id], stop: idx >= 0 ? trip.stops[idx].id : "", back: { from: "map", trip: trip.id, idx } });
 }
 $("photos-open").addEventListener("click", openPhotos);
+// Walkthroughs (src/walk.js) and the Shows page (src/shows.js).
+$("walk-open").addEventListener("click", () => window.TM?.openWalk?.());
+$("shows-open").addEventListener("click", () => window.TM?.openShows?.());
 
 // ---------- Trip picker ----------
 // The trip's title opens a list of every trip you can see, newest first and grouped by year, with a search over
@@ -1342,9 +1346,9 @@ async function openTrip(id, i) {
 }
 
 function go(i, force) {
-  if (!trip) return;
+  if (!trip) return Promise.resolve(false);
   i = Math.max(-1, Math.min(trip.stops.length - 1, i));
-  if (i === idx && !force) return;
+  if (i === idx && !force) return Promise.resolve(true);
   stopJourney();
   // Stepping on to the next stop travels there; jumps, going back and reduced motion just move the map.
   const journeyTo = !force && i === idx + 1 && i >= 0 && !reduced() && legsTo(i).length ? i : -1;
@@ -1362,10 +1366,12 @@ function go(i, force) {
   if (journeyTo < 0) {
     drawDetail();
     if (sat() && !live.ok) drawFallback();
-    return frame();
+    frame();
+    return Promise.resolve(true);
   }
   detailLayer.clearLayers();
-  travel(legsTo(journeyTo)).then((arrived) => {
+  // A walkthrough (src/walk.js) waits for the journey to finish.
+  return travel(legsTo(journeyTo)).then((arrived) => {
     if (!arrived) return;
     vehicleLayer.clearLayers();
     navButtons();
@@ -1373,11 +1379,18 @@ function go(i, force) {
     drawDetail();
     if (sat() && !live.ok) drawFallback();
     frame();
+    return true;
   });
 }
 
 function fromHash() {
   const h = decodeURIComponent(location.hash.slice(1));
+  // #shows is the Shows page (src/shows.js).
+  if (h === "shows") {
+    if (!trip) openTrip((trips.find((x) => x.id === stored("tm-trip")) || trips[0]).id, -1);
+    if (!window.TM?.showsOpen?.()) window.TM?.openShows?.();
+    return;
+  }
   // #photos is the Photo manager on every trip, #photos/<trip id> on one.
   if (h === "photos" || h.startsWith("photos/")) {
     const one = trips.find((x) => x.id === h.slice(7));
@@ -1406,6 +1419,8 @@ const actions = () => [
   { action: "trips", title: "Your trips", sub: `Switch trip · T` },
   { action: "globe", title: "All trips on a globe", sub: "And the countries you've been to · G" },
   { action: "new", title: "New trip", sub: "Make a trip from your photos · N" },
+  { action: "shows", title: "Shows", sub: "Slideshows, and links to ones Claude made · W" },
+  ...(trip ? [{ action: "walk", title: "Run a walkthrough", sub: `${trip.title} on the map, with music · R` }] : []),
   ...(trip?.access === "edit" ? [{ action: "edit", title: "Edit this trip", sub: trip.title }] : []),
   ...(trip?.manage ? [{ action: "people", title: "People", sub: `Who can see and edit ${trip.title}` }] : []),
   ...(me?.admin ? [{ action: "admin", title: "Login codes", sub: "Give people access, or take it away" }] : []),
@@ -1425,6 +1440,8 @@ function pick(n) {
   if (!h) return;
   closeSearch();
   if (h.action === "trips") return openPicker();
+  if (h.action === "shows") return window.TM?.openShows?.();
+  if (h.action === "walk") return window.TM?.openWalk?.();
   if (h.action === "globe") return openGlobe();
   if (h.action === "new") return window.TM?.openGuide?.();
   if (h.action === "edit") return window.TM?.openEditor?.();
@@ -1457,12 +1474,14 @@ $("search-input").addEventListener("keydown", (e) => {
 addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("search").hidden ? openSearch() : closeSearch(); return; }
   if (e.key === "Escape") { closeSearch(); return; }
-  if (!$("search").hidden || !$("guide").hidden || !$("picker").hidden || !$("globe").hidden || !$("pm").hidden || !$("editor").hidden || e.target.matches("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!$("search").hidden || !$("guide").hidden || !$("picker").hidden || !$("globe").hidden || !$("pm").hidden || !$("editor").hidden || window.TM?.showsOpen?.() || document.querySelector(".tm-show") || e.target.matches("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === "ArrowRight" || e.key === "j") step(1);
   else if (e.key === "ArrowLeft" || e.key === "k") step(-1);
   else if (e.key === "m") cycleNav();
   else if (e.key === "e" && trip?.access === "edit") window.TM?.openEditor?.();
   else if (e.key === "p") openPhotos();
+  else if (e.key === "w") window.TM?.openShows?.();
+  else if (e.key === "r" && trip) window.TM?.openWalk?.();
   else if (e.key === "Home" || e.key === "o") go(-1);
   else if (e.key === "/") { e.preventDefault(); openSearch(); }
   else if (e.key === "n") window.TM?.openGuide?.();
@@ -1521,6 +1540,8 @@ window.TM = { ...window.TM,
   trips: () => trips,
   me: () => me,
   go: (i, force) => go(i, force),
+  stopPhotos: (s) => stopPhotos(s),
+  stepping: () => nav,
   lightbox: (list, n, tools) => lightbox(list, n, tools),
   removeTrip(id) {
     const n = trips.findIndex((x) => x.id === id);

@@ -1,0 +1,18 @@
+{
+  "format": "hawalius-track",
+  "id": "small-feet",
+  "title": "Small Feet",
+  "artist": "Hawalius",
+  "duration": 92.4,
+  "mime": "audio/mp4",
+  "file": "small-feet.m4a",
+  "source": "library",
+  "private": false,
+  "moods": [
+    "playful",
+    "children",
+    "bright"
+  ],
+  "tempo": 108,
+  "beats": "small-feet.beats.json"
+}

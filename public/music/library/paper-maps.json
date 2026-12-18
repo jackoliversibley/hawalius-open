@@ -1,0 +1,18 @@
+{
+  "format": "hawalius-track",
+  "id": "paper-maps",
+  "title": "Paper Maps",
+  "artist": "Hawalius",
+  "duration": 94.9,
+  "mime": "audio/mp4",
+  "file": "paper-maps.m4a",
+  "source": "library",
+  "private": false,
+  "moods": [
+    "nostalgic",
+    "warm",
+    "lo-fi"
+  ],
+  "tempo": 84,
+  "beats": "paper-maps.beats.json"
+}

@@ -1,0 +1,77 @@
+{
+  "format": "hawalius-music-library",
+  "tracks": [
+    {
+      "id": "long-light",
+      "title": "Long Light",
+      "artist": "Hawalius",
+      "duration": 110.2,
+      "moods": [
+        "calm",
+        "gentle",
+        "reflective"
+      ],
+      "tempo": 72
+    },
+    {
+      "id": "coastline",
+      "title": "Coastline",
+      "artist": "Hawalius",
+      "duration": 86.3,
+      "moods": [
+        "upbeat",
+        "happy",
+        "summer"
+      ],
+      "tempo": 116
+    },
+    {
+      "id": "paper-maps",
+      "title": "Paper Maps",
+      "artist": "Hawalius",
+      "duration": 94.9,
+      "moods": [
+        "nostalgic",
+        "warm",
+        "lo-fi"
+      ],
+      "tempo": 84
+    },
+    {
+      "id": "small-feet",
+      "title": "Small Feet",
+      "artist": "Hawalius",
+      "duration": 92.4,
+      "moods": [
+        "playful",
+        "children",
+        "bright"
+      ],
+      "tempo": 108
+    },
+    {
+      "id": "night-ferry",
+      "title": "Night Ferry",
+      "artist": "Hawalius",
+      "duration": 111.5,
+      "moods": [
+        "dreamy",
+        "calm",
+        "evening"
+      ],
+      "tempo": 80
+    },
+    {
+      "id": "big-sky",
+      "title": "Big Sky",
+      "artist": "Hawalius",
+      "duration": 96.4,
+      "moods": [
+        "uplifting",
+        "epic",
+        "adventure"
+      ],
+      "tempo": 124
+    }
+  ]
+}
