@@ -1,5 +1,4 @@
-// Screenshots and screen recordings never go in a trip: the New trip guide and npm run photos leave them out by
-// these rules. Plain ES module with no dependencies, so the browser, Node and the Worker share it.
+// Screenshots come into a trip hidden: the New trip guide and npm run photos find them by these rules. Plain ES module with no dependencies, so the browser, Node and the Worker share it.
 
 // File names phones and computers give screenshots, in the languages we are likely to meet.
 const NAME = /screen ?shot|screen ?recording|bildschirmfoto|capture d.?(?:é|e)cran|schermafbeelding|captura de pantalla|istantanea|スクリーンショット|스크린샷|截屏|屏幕截图/i;

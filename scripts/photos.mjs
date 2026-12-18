@@ -6,7 +6,7 @@
 // - files it under the nearest stop as the crow flies (or one of that stop's places), among the stops that cover the
 //   day it was taken, so a travel day splits by where each photo was (scripts/filing.mjs); within 60 km, or the
 //   day's nearest stop if none is that close;
-// - leaves out screenshots (scripts/screenshots.mjs);
+// - hides screenshots (scripts/screenshots.mjs);
 // - writes a 1600px web copy and a 400px thumbnail to public/photos/<trip-id>/, with all metadata stripped;
 // - lists them in trips/<trip-id>.photos.json, which you can edit (caption, or set "stop" by hand for a photo
 //   with no GPS). Hand edits are kept when the script runs again.
@@ -37,7 +37,7 @@ for (const f of readdirSync(join(root, "trips")).filter((f) => f.endsWith(".json
   mkdirSync(outDir, { recursive: true });
   const list = [];
   let placed = 0;
-  const skipped = [];
+  const shots = [];
   const files = [];
   for (const e of readdirSync(src, { withFileTypes: true })) {
     if (e.isFile() && exts.has(extname(e.name).toLowerCase())) files.push({ name: e.name, file: join(src, e.name) });
@@ -61,8 +61,6 @@ for (const f of readdirSync(join(root, "trips")).filter((f) => f.endsWith(".json
   for (const { name, file, stop: folderStop, at: folderAt } of files) {
     const slug = name.slice(0, -extname(name).length).toLowerCase().replace(/[^a-z0-9]+/g, "-");
     const meta = (await exifr.parse(readFileSync(file), { gps: true, pick: ["DateTimeOriginal", "CreateDate", "latitude", "longitude", "Make", "Model", "UserComment"] }).catch(() => null)) || {};
-    // Screenshots never go in a trip (scripts/screenshots.mjs).
-    if (screenshotReason({ name, meta })) { skipped.push(name); continue; }
     const side = sidecars.get(name.split("/").pop());
     if (side && meta.latitude == null && side.lat != null) Object.assign(meta, { latitude: side.lat, longitude: side.lng });
     const prev = byFile.get(name) || {};
@@ -84,6 +82,9 @@ for (const f of readdirSync(join(root, "trips")).filter((f) => f.endsWith(".json
     for (const k of ["stop", "at", "caption", "alt", "taken"]) if (prev[k] !== undefined && prev.manual?.includes(k)) photo[k] = prev[k];
     if (prev.caption && photo.caption === undefined) photo.caption = prev.caption;
     if (prev.manual) photo.manual = prev.manual;
+    // Screenshots come in hidden (scripts/screenshots.mjs); add "hidden" to "manual" to choose for yourself.
+    if (prev.manual?.includes("hidden")) { if (prev.hidden) photo.hidden = true; }
+    else if (screenshotReason({ name, meta })) { photo.hidden = true; shots.push(name); }
     if (photo.stop) placed++;
     const img = sharp(file).rotate();
     await img.clone().resize(1600, 1600, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80, mozjpeg: true }).toFile(join(root, "public", photo.src));
@@ -91,10 +92,10 @@ for (const f of readdirSync(join(root, "trips")).filter((f) => f.endsWith(".json
     list.push(photo);
   }
   // Keep photos imported earlier on another computer: their originals aren't here, but their web copies are.
-  const seen = new Set([...list.map((p) => p.file), ...skipped]);
+  const seen = new Set(list.map((p) => p.file));
   for (const p of old) if (!seen.has(p.file) && existsSync(join(root, "public", p.src))) { list.push(p); if (p.stop) placed++; }
   list.sort((a, b) => (a.taken || "").localeCompare(b.taken || "") || a.file.localeCompare(b.file));
   writeFileSync(listFile, JSON.stringify(list, null, 2) + "\n");
   console.log(`${trip.id}: ${list.length} photos, ${placed} filed under a stop, ${list.length - placed} not placed (set "stop" by hand and add it to "manual")`);
-  if (skipped.length) console.log(`${trip.id}: left out ${skipped.length} ${skipped.length === 1 ? "screenshot" : "screenshots"}: ${skipped.join(", ")}`);
+  if (shots.length) console.log(`${trip.id}: hid ${shots.length} ${shots.length === 1 ? "screenshot" : "screenshots"}: ${shots.join(", ")}`);
 }
