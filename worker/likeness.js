@@ -7,6 +7,7 @@
 // between (R2's etag check), so an edit made meanwhile is never lost: the photos just get done next time.
 import decode from "jpeg-js/lib/decoder.js";
 import { fingerprintPixels, hasFingerprint } from "../scripts/likeness.mjs";
+import { isBlank } from "../scripts/screenshots.mjs";
 
 export const FIELDS = ["score", "quality", "hash", "tone"];
 const BATCH = 400; // photos per cron run: well inside a Worker's time and subrequest limits
@@ -45,6 +46,8 @@ export async function fillPhotos(list, read, max = BATCH, start = 0) {
     // A score it already has (from npm run score) stays, so the photos that lead each stop don't change.
     if (typeof p.score === "number") fields.score = p.score;
     Object.assign(p, fields);
+    // A new photo that is one colour all over (a pocket, a covered lens) comes in hidden (scripts/screenshots.mjs).
+    if (isBlank(p) && !p.manual?.includes("hidden")) { p.hidden = true; fields.hidden = true; }
     // Only the shape is known from a thumbnail, which is all the app uses w and h for.
     if (!p.w || !p.h) { p.w = w; p.h = h; }
     done.set(p.src, { ...fields, w: p.w, h: p.h });
@@ -64,6 +67,7 @@ export async function storeFingerprints(env, id, done) {
       const f = done.get(p?.src);
       if (!f || hasFingerprint(p)) continue;
       for (const k of FIELDS) p[k] = f[k];
+      if (f.hidden) p.hidden = true;
       if (!p.w || !p.h) { p.w = f.w; p.h = f.h; }
       n++;
     }
