@@ -70,7 +70,9 @@
   </div>
   <div class="tm-globe-sheet" id="globe-sheet" hidden>
     <div class="tm-globe-sheet-head"><span class="ui-headline">Countries visited</span><button class="ui-button ui-button--text" id="globe-done">Done</button></div>
-    <p class="ui-footnote ui-secondary">Ticked from where your photos were taken. Tick any others you've been to, or untick one to leave it out. Under each, the years you went: your trips fill them in, and you can add or take off years to change your timeline.</p>
+    <div class="ui-segmented tm-globe-mode" id="globe-mode" role="tablist" aria-label="Edit countries"><button type="button" role="tab" aria-selected="true" data-mode="country">By country</button><button type="button" role="tab" aria-selected="false" data-mode="year">By year</button></div>
+    <p class="ui-footnote ui-secondary" id="globe-help"></p>
+    <div class="tm-globe-yearpick" id="globe-yearpick" hidden><button type="button" class="ui-button tm-pill" id="globe-yprev" aria-label="Year before">&#8249;</button><input class="tm-globe-ysel" id="globe-ysel" type="number" inputmode="numeric" min="1900" aria-label="Year"><button type="button" class="ui-button tm-pill" id="globe-ynext" aria-label="Year after">&#8250;</button></div>
     <input class="tm-picker-q" id="globe-q" placeholder="Find a country" autocomplete="off" spellcheck="false" aria-label="Find a country">
     <div class="tm-globe-list" id="globe-list"></div>
   </div>

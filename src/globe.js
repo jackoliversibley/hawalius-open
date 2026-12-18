@@ -299,7 +299,18 @@
     $("globe-edit").hidden = !shade;
   }
 
+  // Edit countries works two ways round: by country (tick it, then its years) or by year (pick a
+  // year, then tick the countries you went to that year).
+  let mode = "country", pickYear = new Date().getFullYear();
+  const HELP = {
+    country: "Ticked from where your photos were taken. Tick any others you've been to, or untick one to leave it out. Under each, the years you went: your trips fill them in, and you can add or take off years to change your timeline.",
+    year: "Pick a year, then tick every country you went to that year. Your trips tick them for you; untick one to take that year off it.",
+  };
   function renderCountries() {
+    $("globe-help").textContent = HELP[mode];
+    $("globe-yearpick").hidden = mode !== "year";
+    for (const b of $("globe-mode").children) b.setAttribute("aria-selected", String(b.dataset.mode === mode));
+    if (mode === "year") return renderYear();
     const q = $("globe-q").value.toLowerCase().trim(), vis = visited();
     const list = names.filter((n) => !q || n.toLowerCase().includes(q));
     // Ticked ones first, so you see what's counted; then the rest, A to Z.
@@ -310,6 +321,38 @@
       const years = on ? `<input class="tm-country-years" type="text" autocomplete="off" spellcheck="false" data-year="${esc(n)}" value="${esc(yearsOf(n).join(", "))}" placeholder="Years you went, like 2019, 2024" aria-label="Years you went to ${esc(n)}">` : "";
       return `<div class="tm-country-row"><label class="tm-country"><input type="checkbox" data-country="${esc(n)}"${on ? " checked" : ""}><span>${esc(n)}</span>${auto.has(n) ? "<small>From your photos</small>" : ""}</label>${years}</div>`;
     }).join("") || '<p class="tm-note">No country by that name.</p>';
+  }
+
+  // One year: every country, those you went to that year ticked first, each with the other years you went.
+  function renderYear() {
+    const now = new Date().getFullYear(), y = pickYear;
+    $("globe-ysel").max = now; $("globe-ysel").value = y;
+    $("globe-yprev").disabled = y <= 1900; $("globe-ynext").disabled = y >= now;
+    const q = $("globe-q").value.toLowerCase().trim(), vis = visited();
+    const went = (n) => vis.has(n) && yearsOf(n).includes(y);
+    const list = names.filter((n) => !q || n.toLowerCase().includes(q));
+    list.sort((a, b) => (went(b) - went(a)) || a.localeCompare(b));
+    $("globe-list").innerHTML = list.map((n) => {
+      const other = vis.has(n) ? yearsOf(n).filter((v) => v !== y) : [];
+      return `<div class="tm-country-row"><label class="tm-country"><input type="checkbox" data-went="${esc(n)}"${went(n) ? " checked" : ""}><span>${esc(n)}</span>${other.length ? `<small>${esc(other.join(", "))}</small>` : ""}</label></div>`;
+    }).join("") || '<p class="tm-note">No country by that name.</p>';
+  }
+  function setVisited(n, on) {
+    const add = new Set(saved.add), remove = new Set(saved.remove);
+    if (on) { remove.delete(n); if (!auto.has(n)) add.add(n); }
+    else { add.delete(n); if (auto.has(n)) remove.add(n); }
+    saved = { ...saved, add: [...add].sort(), remove: [...remove].sort() };
+  }
+  // Ticking a country for a year counts the country as visited and adds the year; unticking takes just that year off
+  // (a trip's year is skipped, a typed one dropped), and the country stays ticked.
+  function setWent(n, y, on) {
+    const years = { ...(saved.years || {}) }, skip = { ...(saved.skip || {}) };
+    const typed = new Set(yearList(years[n])), off = new Set(yearList(skip[n])), fromTrips = autoYears.get(n)?.has(y);
+    if (on) { if (!allVisited().has(n)) setVisited(n, true); if (fromTrips) off.delete(y); else typed.add(y); }
+    else if (fromTrips) off.add(y); else typed.delete(y);
+    const put = (m, set) => { if (set.size) m[n] = [...set].sort((a, b) => a - b); else delete m[n]; };
+    put(years, typed); put(skip, off);
+    saved = { ...saved, years, skip };
   }
 
   async function open() {
@@ -426,6 +469,18 @@
   $("globe-range").addEventListener("input", (e) => { setPlaying(false); step(0, +e.target.value); });
   $("globe-done").addEventListener("click", () => setEditing(false));
   $("globe-q").addEventListener("input", renderCountries);
+  $("globe-mode").addEventListener("click", (e) => {
+    const m = e.target.closest("[data-mode]")?.dataset.mode;
+    if (!m || m === mode) return;
+    mode = m;
+    // Start on the latest year you went anywhere, or this year.
+    if (mode === "year") pickYear = Math.max(0, ...[...allVisited()].flatMap(yearsOf)) || new Date().getFullYear();
+    renderCountries();
+  });
+  const toYear = (y) => { const now = new Date().getFullYear(); if (y >= 1900 && y <= now) { pickYear = y; renderCountries(); } };
+  $("globe-yprev").addEventListener("click", () => toYear(pickYear - 1));
+  $("globe-ynext").addEventListener("click", () => toYear(pickYear + 1));
+  $("globe-ysel").addEventListener("change", (e) => { toYear(parseInt(e.target.value, 10)); e.target.value = pickYear; });
   $("globe-list").addEventListener("change", (e) => {
     const y = e.target.dataset.year;
     if (y) {
@@ -440,12 +495,11 @@
       e.target.value = yearsOf(y).join(", ");
       save(); return;
     }
+    const w = e.target.dataset.went;
+    if (w) { setWent(w, pickYear, e.target.checked); save(); summary(); return; }
     const n = e.target.dataset.country;
     if (!n) return;
-    const add = new Set(saved.add), remove = new Set(saved.remove);
-    if (e.target.checked) { remove.delete(n); if (!auto.has(n)) add.add(n); }
-    else { add.delete(n); if (auto.has(n)) remove.add(n); }
-    saved = { ...saved, add: [...add].sort(), remove: [...remove].sort() };
+    setVisited(n, e.target.checked);
     save(); summary();
     // Ticked by hand: ask for the year straight away, so it can go on the timeline.
     if (e.target.checked && !auto.has(n)) {
