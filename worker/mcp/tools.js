@@ -105,6 +105,28 @@ export function context({ request, env, user, deps, app }) {
   return { origin, user, env, deps, request, call, load, save, photoBytes, share };
 }
 
+// Routes are worked out from the points a journey gives, and a guessed point goes wrong quietly: a ferry leg that
+// starts from a stop's centre gets snapped to whichever dock the road router finds, which can mean two ferries and a
+// long drive round. So after a trip or stop is set up, Claude is asked to check the hand-set start and end points.
+const TERMINAL = { flight: "airport", ferry: "ferry terminal", boat: "jetty or harbour", train: "station" };
+const legsOf = (arrive) => (arrive?.legs?.length ? arrive.legs : arrive?.by ? [arrive] : []);
+function routeChecks(trip, only) {
+  const out = [];
+  if (!only && !trip.start) out.push("Where did the trip begin, such as their home airport? Ask, and set start with update_trip.");
+  if (!only && !trip.end) out.push("How did they get home after the last stop? Ask for each part (for example the ferry back, the drive to the airport and the flight home) and set end with update_trip, with a leg for each part and its to point at the exact terminal or airport.");
+  trip.stops.forEach((s, i) => {
+    if (only && s.id !== only) return;
+    const from = i ? trip.stops[i - 1].name : trip.start?.name;
+    if (!from) return;
+    const legs = legsOf(s.arrive);
+    if (!legs.length) { out.push(`How did they get from ${from} to ${s.name}? Ask, then set arrive with update_stop.`); return; }
+    const kinds = [...new Set(legs.map((l) => TERMINAL[l.by]).filter(Boolean))];
+    if (kinds.length) out.push(`${from} to ${s.name}: ask which ${kinds.join(" and ")} they left from and arrived at, and set each by hand as a leg's to point (the leg before a crossing ends at the departure terminal), rather than leaving the router to guess.`);
+  });
+  return out;
+}
+const CHECK = " The answer's check lists start and end points to confirm: ask the person about each, and set them by hand, before going on.";
+
 const stopOf = (trip, id) => trip.stops.find((s) => s.id === id) || fail(`No stop "${id}" in this trip. get_trip lists the stops.`);
 // A stop's places, and the waypoints on the way to it (arrive.waypoints): photos and lines can be pinned to either.
 const spotsOf = (stop) => [...(stop.places || []), ...(stop.arrive?.waypoints || [])];
@@ -175,7 +197,7 @@ const VERSION = { version: { type: "string", description: "Optional: the version
 const POINT = { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2, description: "[lat, lng]" };
 const ARRIVE = {
   type: "object",
-  description: `How they got to this stop: { "by": one of ${BY.join(", ")}, "via": [[lat, lng], ...] }, or several legs: { "legs": [{ "by": "ferry", "via": [...], "to": [lat, lng] }, { "by": "campervan" }] } where each leg but the last says where it ends`,
+  description: `How they got to this stop: { "by": one of ${BY.join(", ")}, "via": [[lat, lng], ...] }, or several legs: { "legs": [{ "by": "ferry", "via": [...], "to": [lat, lng] }, { "by": "campervan" }] } where each leg but the last says where it ends. Set where each leg starts and ends by hand, at the exact terminal, station or airport they used (ask the person if you don't know): a ferry or flight from a guessed point can be routed from the wrong dock or airport`,
 };
 const LINES = { type: "array", items: { anyOf: [{ type: "string" }, { type: "object", properties: { text: { type: "string" }, at: { type: "string" } }, required: ["text"] }] } };
 
@@ -689,7 +711,7 @@ export const TOOLS = [
   {
     name: "add_stop",
     title: "Add a stop",
-    description: "Adds a stop to a trip. Stops are in the order they happened: give after_stop_id (or null for the first stop).",
+    description: "Adds a stop to a trip. Stops are in the order they happened: give after_stop_id (or null for the first stop). Before you call it, ask the person how they got there and where each leg started and ended (the exact ferry terminal, station or airport), and set those in arrive." + CHECK,
     inputSchema: {
       type: "object",
       properties: {
@@ -709,7 +731,8 @@ export const TOOLS = [
       const at = a.after_stop_id === undefined ? t.trip.stops.length : a.after_stop_id === null ? 0 : t.trip.stops.indexOf(stopOf(t.trip, a.after_stop_id)) + 1;
       t.trip.stops.splice(at, 0, stop);
       const version = await c.save(t, a.version);
-      return { ok: true, stop_id: stop.id, position: at + 1, version };
+      const check = routeChecks(t.trip, stop.id);
+      return { ok: true, stop_id: stop.id, position: at + 1, version, ...(check.length ? { check } : {}) };
     },
   },
   {
@@ -805,12 +828,14 @@ export const TOOLS = [
   {
     name: "create_trip",
     title: "Start a trip",
-    description: "Starts a new trip of your own with at least one stop. Add photos with add_photo, and more stops with add_stop.",
+    description: "Starts a new trip of your own with at least one stop. Add photos with add_photo, and more stops with add_stop. Before you call it, ask the person where the trip began and ended (the journey home too, such as the drive to the airport and the flight), and for each journey between stops where each leg started and ended: the exact ferry terminals, stations and airports, and any stops on the way. Routes follow those points, so a guessed one can send a route the wrong way round." + CHECK,
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string", description: "Optional: lower-case letters, digits and hyphens, e.g. japan-2019" },
         title: { type: "string" }, subtitle: { type: "string" }, year: { type: "integer" }, intro: { type: "string" },
+        start: { type: "object", description: "Where the trip began, e.g. London Heathrow; the first stop's arrive travels from here", properties: { name: { type: "string" }, lat: { type: "number" }, lng: { type: "number" } }, required: ["name", "lat", "lng"] },
+        end: { type: "object", description: "Where the trip ended, e.g. back home. arrive is how they got there from the last stop (a flight if left out); give it legs for a journey home in parts", properties: { name: { type: "string" }, lat: { type: "number" }, lng: { type: "number" }, arrive: ARRIVE }, required: ["name", "lat", "lng"] },
         stops: { type: "array", minItems: 1, items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, lat: { type: "number" }, lng: { type: "number" }, date: { type: "string" }, arrive: ARRIVE }, required: ["name", "lat", "lng"] } },
       },
       required: ["title", "stops"],
@@ -823,10 +848,12 @@ export const TOOLS = [
       if (built || (await c.call("GET", "/api/trips")).list?.some((x) => x.id === id)) fail(`There's already a trip "${id}": pick another id`);
       const ids = new Set();
       const stops = a.stops.map((s) => { const sid = s.id || freeId(s.name, ids); ids.add(sid); return { id: sid, name: s.name, lat: s.lat, lng: s.lng, ...(s.date ? { date: s.date } : {}), ...(s.arrive ? { arrive: s.arrive } : {}) }; });
-      const trip = { id, title: a.title, ...(a.subtitle ? { subtitle: a.subtitle } : {}), ...(a.year ? { year: a.year } : {}), ...(a.intro ? { intro: a.intro } : {}), stops };
+      const point = (p) => ({ name: p.name, lat: p.lat, lng: p.lng, ...(p.arrive ? { arrive: p.arrive } : {}) });
+      const trip = { id, title: a.title, ...(a.subtitle ? { subtitle: a.subtitle } : {}), ...(a.year ? { year: a.year } : {}), ...(a.intro ? { intro: a.intro } : {}), ...(a.start ? { start: { name: a.start.name, lat: a.start.lat, lng: a.start.lng } } : {}), ...(a.end ? { end: point(a.end) } : {}), stops };
       const r = await c.call("PUT", `/api/trips/${id}`, JSON.stringify({ trip, photos: [] }), { "content-type": "application/json" });
       if (r.status !== 200) fail([r.error || `Saving failed (${r.status})`, ...(r.problems || [])].join("\n"));
-      return { ok: true, trip_id: id, stops: stops.map((s) => s.id) };
+      const check = routeChecks(trip);
+      return { ok: true, trip_id: id, stops: stops.map((s) => s.id), ...(check.length ? { check } : {}) };
     },
   },
   {

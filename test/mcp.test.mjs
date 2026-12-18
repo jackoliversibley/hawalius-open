@@ -216,6 +216,7 @@ test("places, side trips and stops can be organised", async () => {
   assert.equal((await tool(call, access_token, "save_side_trip", { trip_id: t, stop_id: "start", place_id: "tower-bridge", by: "walk" })).isError, undefined);
   const s = (await tool(call, access_token, "add_stop", { trip_id: t, stop: { name: "Greenwich", lat: 51.48, lng: 0.0, arrive: { by: "boat" } } })).structuredContent;
   assert.equal(s.stop_id, "greenwich");
+  assert.match(s.check.join("\n"), /jetty or harbour/, "a boat journey asks for its start and end points");
   const m = (await tool(call, access_token, "move_stop", { trip_id: t, stop_id: "greenwich", after_stop_id: null })).structuredContent;
   assert.deepEqual(m.order, ["greenwich", "start"]);
   const trip = (await tool(call, access_token, "get_trip", { trip_id: t })).structuredContent;
@@ -233,6 +234,26 @@ test("places, side trips and stops can be organised", async () => {
   assert.equal((await tool(call, access_token, "remove_waypoint", { trip_id: t, stop_id: "start", waypoint_id: "lunch-by-the-river" })).isError, undefined);
   assert.equal((await tool(call, access_token, "remove_place", { trip_id: t, stop_id: "start", place_id: "tower-bridge" })).isError, undefined);
   assert.equal((await tool(call, access_token, "get_trip", { trip_id: t })).structuredContent.stops[1].sideTrips, undefined);
+});
+
+test("setting up a trip asks for its start and end points, and the ferry terminals", async () => {
+  const { call } = setup();
+  const { access_token } = await connect(call, ADMIN);
+  const list = (await rpc(call, access_token, "tools/list", {})).tools;
+  for (const name of ["create_trip", "add_stop"]) assert.match(list.find((t) => t.name === name).description, /ask the person/);
+  const stops = [{ name: "Victoria", lat: 48.43, lng: -123.37 }, { name: "Salt Spring Island", lat: 48.85, lng: -123.5, arrive: { legs: [{ by: "car", to: [48.689, -123.41] }, { by: "ferry", via: [[48.75, -123.45]], to: [48.77, -123.45] }, { by: "car" }] } }];
+  const r = (await tool(call, access_token, "create_trip", { title: "Islands", year: 2024, stops })).structuredContent;
+  assert.equal(r.check.length, 3);
+  assert.match(r.check[0], /begin/);
+  assert.match(r.check[1], /home/);
+  assert.match(r.check[2], /Victoria to Salt Spring Island: ask which ferry terminal/);
+  const done = (await tool(call, access_token, "create_trip", { title: "Islands again", year: 2024, start: { name: "London Heathrow", lat: 51.47, lng: -0.45 },
+    end: { name: "London Heathrow", lat: 51.47, lng: -0.45, arrive: { legs: [{ by: "car", to: [47.45, -122.31] }, { by: "flight" }] } },
+    stops: [{ ...stops[0], arrive: { by: "flight" } }, { name: "Sidney", lat: 48.65, lng: -123.4, arrive: { by: "car" } }] })).structuredContent;
+  assert.deepEqual(done.check, ["London Heathrow to Victoria: ask which airport they left from and arrived at, and set each by hand as a leg's to point (the leg before a crossing ends at the departure terminal), rather than leaving the router to guess."]);
+  const trip = (await tool(call, access_token, "get_trip", { trip_id: "islands-again-2024" })).structuredContent;
+  assert.equal(trip.start.name, "London Heathrow");
+  assert.equal(trip.end.arrive.legs.length, 2);
 });
 
 test("an added photo is filed by where it was taken, and stored without its location", async () => {

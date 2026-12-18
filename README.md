@@ -180,6 +180,13 @@ the trip's stops and places). Claude gets a transcript, not the recording, so th
 Stepping on to the next stop plays the journey: the map frames the leg, then a plane, ferry, campervan, bus or train
 travels it, drawing the line behind it. Going back, jumping to a stop or reduced motion just moves the map.
 
+**For the best routes, set each journey's start and end points by hand.** A road leg is routed from point to point,
+so a ferry crossing that starts from a stop's centre gets snapped to whichever dock the router finds first, which can
+mean the wrong ferry, two crossings and a long drive round. Split such a journey into legs and give each leg's `to`
+at the exact ferry terminal, station or airport you used (the leg before a crossing ends at the departure terminal),
+and set the trip's `start` and `end`, with the journey home in legs too (for example the ferry back, the drive to
+the airport and the flight). Claude asks for these when it sets up a trip or a stop through MCP.
+
 Road legs and side trips follow real roads when you run `npm run routes`. It asks a Valhalla server (OpenStreetMap
 data; the public one at valhalla1.openstreetmap.de unless you set `VALHALLA_URL`) for each one and keeps the answers
 in `routes/<trip id>.json`. Commit that file. Run it again after changing a leg; `--force` fetches everything again.
@@ -394,6 +401,10 @@ To change it or add a tool, see [docs/mcp.md](docs/mcp.md).
   `move_stop`, `remove_stop`, `update_trip`, `create_trip` and `add_photo`. Every change is saved through
   `PUT /api/trips/<id>`, like the editor, so it is validated and its routes are worked out the same way. Pass the
   `version` from `get_trip` to avoid overwriting a change made in the app meanwhile.
+- **Start and end points:** `create_trip` and `add_stop` tell Claude to ask where the trip began and ended (the
+  journey home included) and where each leg started and ended, such as the exact ferry terminals and airports, and
+  their answers list anything still to confirm under `check`. For best results, set these by hand rather than letting
+  the router guess (see Journeys between stops).
 - **Journal:** `add_journal_entry`, `list_journal`, `update_journal_entry` and `add_journal_photo`, for a trip's
   Trip admins ([`worker/mcp/journal-tools.js`](worker/mcp/journal-tools.js)), through `/api/journal` with the same
   rules as the app (see Private journal). No tool deletes an entry.
