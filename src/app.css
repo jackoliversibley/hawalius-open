@@ -644,8 +644,8 @@ body.tm-editing-nomap #map { opacity: 0; transform: translateY(12px) scale(.96);
 @media (prefers-color-scheme: dark) { .tm-editor { --tm-float: 0 0 0 0.5px rgb(255 255 255 / 0.08); --tm-float-up: 0 0 0 0.5px rgb(255 255 255 / 0.16); } }
 .tm-editor .ui-section { margin-top: 36px; }
 .tm-editor .ui-section-label { padding: 0 var(--ui-space-1) var(--ui-space-3); font-size: 22px; line-height: 1.2; font-weight: 600; color: var(--ui-ink); letter-spacing: -0.01em; }
-.tm-editor .tm-sub { margin: var(--ui-space-5, 20px) var(--ui-space-1) var(--ui-space-2); font-size: 15px; color: var(--ui-ink); }
-.tm-editor .tm-sub .ui-secondary { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: var(--ui-ink-2); }
+.tm-editor .tm-sub, .tm-pm-main .tm-sub { margin: var(--ui-space-5, 20px) var(--ui-space-1) var(--ui-space-2); font-size: 15px; color: var(--ui-ink); }
+.tm-editor .tm-sub .ui-secondary, .tm-pm-main .tm-sub .ui-secondary { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: var(--ui-ink-2); }
 .tm-editor .tm-hint { padding-left: var(--ui-space-1); padding-right: var(--ui-space-1); }
 .tm-editor .ui-group { border-radius: 20px; box-shadow: var(--tm-float); }
 .tm-editor .tm-editor-tabs { border-radius: 999px; padding: 3px; }
@@ -973,6 +973,9 @@ body.tm-editing-nomap .tm-browse { grid-template-columns: repeat(auto-fill, minm
 .tm-pm-row:hover { background: var(--ui-fill); }
 .tm-pm-row:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
 .tm-pm-row[aria-pressed="true"] { background: var(--ui-surface); font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--ui-ink); }
+/* People in the Photo manager: the editor's person head, with a shorter name field and Dismiss beside it. */
+.tm-pm-main .tm-person-field { flex: 0 1 320px; }
+.tm-person-head .tm-pm-dismiss { flex-basis: auto; padding-left: var(--ui-space-2); }
 .tm-pm-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--ui-ink); }
 .tm-pm-dates { display: grid; gap: var(--ui-space-2); }
 .tm-pm-dates label { display: grid; gap: 4px; font-size: 13px; }
