@@ -5,6 +5,10 @@
 // Countries visited are worked out from where your own trips' photos and stops are (trips you're a Trip admin or
 // Collaborator on), then you can add or take away countries by hand. Your changes are saved with your account
 // (GET/PUT api/me/countries), or on this device when you're not signed in or use a shared code.
+//
+// Each country keeps every year you went, not just the first: the
+// years your trips were there, plus any you type, less any you take off. Saved as { add, remove, years, skip }, where
+// years holds the years typed by hand and skip the trip years taken off (an older save's single year still reads).
 (function () {
   const $ = (id) => document.getElementById(id);
   const d3 = window.d3;
@@ -13,7 +17,7 @@
   const TAU = Math.PI * 2;
   let world = null, names = [], canvas, ctx, W = 0, H = 0, dpr = 1;
   let rot = [0, -20], scale = 1, spin = true, raf = 0, lastT = 0, drag = null, hover = -1, shade = stored("tm-globe-shade") !== "off";
-  let pins = [], auto = new Set(), autoYear = new Map(), saved = { add: [], remove: [], years: {} }, editing = false;
+  let pins = [], auto = new Set(), autoYears = new Map(), saved = { add: [], remove: [], years: {}, skip: {} }, editing = false;
   let tl = null; // the timeline, while it's on: { year, from, to, playing, next }
   const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -36,16 +40,24 @@
     if (tl) for (const n of [...out]) { const y = yearOf(n); if (!y || y > tl.year) out.delete(n); }
     return out;
   }
-  // The year you first went: what you typed, otherwise the earliest photo or stop there.
-  const yearOf = (n) => saved.years?.[n] || autoYear.get(n) || null;
+  // Every year you went: the years of your photos and stops there, less any you took off, plus any you typed.
+  const yearList = (v) => (Array.isArray(v) ? v : Number.isInteger(v) ? [v] : []);
+  function yearsOf(n) {
+    const skip = yearList(saved.skip?.[n]);
+    const out = new Set([...(autoYears.get(n) || [])].filter((y) => !skip.includes(y)));
+    for (const y of yearList(saved.years?.[n])) out.add(y);
+    return [...out].sort((a, b) => a - b);
+  }
+  // The year you first went.
+  const yearOf = (n) => yearsOf(n)[0] || null;
   const tripYear = (t) => +String(when(t)).slice(0, 4) || null;
 
   async function loadSaved() {
     const local = () => { try { return JSON.parse(stored("tm-countries") || "null"); } catch { return null; } };
     if (K.me && !K.me.shared) {
-      try { const r = await fetch("api/me/countries"); if (r.ok) { saved = { add: [], remove: [], years: {}, ...(await r.json()) }; return; } } catch {}
+      try { const r = await fetch("api/me/countries"); if (r.ok) { saved = { add: [], remove: [], years: {}, skip: {}, ...(await r.json()) }; return; } } catch {}
     }
-    saved = { add: [], remove: [], years: {}, ...(local() || {}) };
+    saved = { add: [], remove: [], years: {}, skip: {}, ...(local() || {}) };
   }
   let saveTimer = 0;
   function save() {
@@ -59,30 +71,46 @@
   }
 
   // Which countries your own trips touched: every stop and every photo with a location, tested against each
-  // country's shape (bounding boxes first, so it stays quick with thousands of photos).
+  // country's shape (bounding boxes first, so it stays quick with thousands of photos). Each country gets every
+  // year a trip was there.
   function workOutAuto() {
-    auto = new Set(); autoYear = new Map();
+    auto = new Set(); autoYears = new Map();
     const pts = [];
     const yr = (d, t) => +String(d || "").slice(0, 4) || tripYear(t) || 0;
     for (const t of trips.filter(mine)) {
       for (const s of t.stops) if (Number.isFinite(s.lat)) pts.push([s.lng, s.lat, yr(s.date, t)]);
       for (const p of allPhotos(t)) if (Number.isFinite(p.lat) && Number.isFinite(p.lng)) pts.push([p.lng, p.lat, yr(p.taken, t)]);
     }
+    // The country a point is in. The world's outlines are simplified, so a photo on the coast (Manhattan, a harbour)
+    // can land just out at sea: then try a ring of points about 20 km round it, and take the first country hit.
+    const inside = (pt) => {
+      for (const f of world.features) {
+        const [[x0, y0], [x1, y1]] = f.bbox;
+        if (pt[1] < y0 || pt[1] > y1) continue;
+        // A box that crosses the date line runs from x0 east round to x1 (the USA's, with Alaska's islands, runs
+        // from 172.7 to -67.0), so a point is in it when it's east of x0 or west of x1.
+        if (x0 <= x1 ? pt[0] < x0 || pt[0] > x1 : pt[0] < x0 && pt[0] > x1) continue;
+        if (d3.geoContains(f, pt)) return f.properties.NAME;
+      }
+      return null;
+    };
+    const near = (pt) => {
+      const k = 0.18, c = Math.cos((pt[1] * Math.PI) / 180) || 1;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU, n = inside([pt[0] + (k * Math.cos(a)) / c, pt[1] + k * Math.sin(a)]);
+        if (n) return n;
+      }
+      return null;
+    };
     const seen = new Set();
     for (const pt of pts) {
       const key = pt[0].toFixed(2) + "," + pt[1].toFixed(2) + "," + pt[2];
       if (seen.has(key)) continue;
       seen.add(key);
-      for (const f of world.features) {
-        const [[x0, y0], [x1, y1]] = f.bbox;
-        if (pt[0] < x0 || pt[0] > x1 || pt[1] < y0 || pt[1] > y1) continue;
-        if (d3.geoContains(f, pt)) {
-          const n = f.properties.NAME;
-          auto.add(n);
-          if (pt[2] && (!autoYear.has(n) || pt[2] < autoYear.get(n))) autoYear.set(n, pt[2]);
-          break;
-        }
-      }
+      const n = inside(pt) || near(pt);
+      if (!n) continue;
+      auto.add(n);
+      if (pt[2]) { if (!autoYears.has(n)) autoYears.set(n, new Set()); autoYears.get(n).add(pt[2]); }
     }
   }
 
@@ -158,11 +186,11 @@
     ctx.beginPath(); path(d3.geoGraticule10()); ctx.strokeStyle = "rgba(160,210,255,0.07)"; ctx.lineWidth = 0.6; ctx.stroke();
     const vis = shade ? visited() : new Set();
     for (const f of world.features) {
-      const on = vis.has(f.properties.NAME);
+      const on = vis.has(f.properties.NAME), lit = on && (!tl?.went || tl.went.has(f.properties.NAME));
       ctx.beginPath(); path(f);
-      ctx.fillStyle = on ? clayDeep : "#557A63";
+      ctx.fillStyle = lit ? clayDeep : on ? "#7E4A36" : "#557A63"; // on the timeline, earlier years are muted
       ctx.fill();
-      if (on) { ctx.save(); ctx.shadowColor = clay; ctx.shadowBlur = 14; ctx.strokeStyle = clay; ctx.lineWidth = 0.9; ctx.stroke(); ctx.restore(); }
+      if (lit) { ctx.save(); ctx.shadowColor = clay; ctx.shadowBlur = 14; ctx.strokeStyle = clay; ctx.lineWidth = 0.9; ctx.stroke(); ctx.restore(); }
       else { ctx.strokeStyle = "rgba(200,230,210,0.14)"; ctx.lineWidth = 0.5; ctx.stroke(); }
     }
     // Night: the real night side, with a soft twilight edge.
@@ -276,11 +304,11 @@
     const list = names.filter((n) => !q || n.toLowerCase().includes(q));
     // Ticked ones first, so you see what's counted; then the rest, A to Z.
     list.sort((a, b) => (vis.has(b) - vis.has(a)) || a.localeCompare(b));
-    const now = new Date().getFullYear();
     $("globe-list").innerHTML = list.map((n) => {
-      const on = vis.has(n), y = saved.years?.[n] || "", fromPhotos = autoYear.get(n);
-      const year = on ? `<input class="tm-country-year" type="number" inputmode="numeric" min="1900" max="${now}" data-year="${esc(n)}" value="${esc(y)}" placeholder="${fromPhotos ? esc(fromPhotos) : "Year"}" aria-label="Year you first went to ${esc(n)}" title="Year you first went">` : "";
-      return `<div class="tm-country-row"><label class="tm-country"><input type="checkbox" data-country="${esc(n)}"${on ? " checked" : ""}><span>${esc(n)}</span>${auto.has(n) ? "<small>From your photos</small>" : ""}</label>${year}</div>`;
+      // Ticked: every year you went, under the name, to change as text ("2014, 2019, 2024").
+      const on = vis.has(n);
+      const years = on ? `<input class="tm-country-years" type="text" autocomplete="off" spellcheck="false" data-year="${esc(n)}" value="${esc(yearsOf(n).join(", "))}" placeholder="Years you went, like 2019, 2024" aria-label="Years you went to ${esc(n)}">` : "";
+      return `<div class="tm-country-row"><label class="tm-country"><input type="checkbox" data-country="${esc(n)}"${on ? " checked" : ""}><span>${esc(n)}</span>${auto.has(n) ? "<small>From your photos</small>" : ""}</label>${years}</div>`;
     }).join("") || '<p class="tm-note">No country by that name.</p>';
   }
 
@@ -322,19 +350,18 @@
     $("globe").hidden = true; cancelAnimationFrame(raf); setEditing(false); stopTimeline();
   }
 
-  // ---- Your travels by year. The years run from your
-  // first country to this year; each year lights up the countries you first went to then, flies the globe to them,
-  // and shows that year's trips. Countries with no year aren't on it.
+  // ---- Your travels by year. The years run from your first country to this year; each year lights up every country
+  // you went to that year, says which were your first time, flies the globe to them, and shows that year's trips. The countries you'd been to before stay shaded, without the glow. Countries with no year aren't on it.
   const PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
   const PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>';
   function allVisited() { const keep = tl; tl = null; const v = visited(); tl = keep; return v; }
   function startTimeline() {
-    const ys = [...allVisited()].map(yearOf).concat(pins.map((p) => tripYear(p.t))).filter(Boolean);
+    const ys = [...allVisited()].flatMap(yearsOf).concat(pins.map((p) => tripYear(p.t))).filter(Boolean);
     if (!ys.length) { $("globe-new").textContent = ""; return; }
     setEditing(false);
     if (!shade) { shade = true; summary(); }
     const from = Math.min(...ys), to = Math.max(new Date().getFullYear(), ...ys);
-    tl = { from, to, year: from - 1, playing: true, next: 0, target: null };
+    tl = { from, to, year: from - 1, playing: true, next: 0, target: null, went: null };
     const r = $("globe-range");
     r.min = from; r.max = to; r.step = 1;
     $("globe-time").hidden = false;
@@ -352,16 +379,20 @@
     if (!tl) return;
     tl.year = to ?? Math.min(tl.to, tl.year + by);
     const all = allVisited();
-    const fresh = [...all].filter((n) => yearOf(n) === tl.year).sort();
+    const went = [...all].filter((n) => yearsOf(n).includes(tl.year)).sort((a, b) => a.localeCompare(b));
+    const fresh = went.filter((n) => yearOf(n) === tl.year);
     const tripsThen = pins.filter((p) => tripYear(p.t) === tl.year);
+    tl.went = new Set(went);
     $("globe-year").textContent = tl.year;
     $("globe-range").value = tl.year;
-    $("globe-new").textContent = fresh.length ? `First time in ${fresh.join(", ")}` : tripsThen.length ? tripsThen.map((p) => p.t.title).join(" · ") : "";
-    const shapes = world.features.filter((f) => fresh.includes(f.properties.NAME));
+    $("globe-new").textContent = went.length
+      ? [went.join(", "), fresh.length ? `First time in ${fresh.join(", ")}` : ""].filter(Boolean).join(" · ")
+      : tripsThen.length ? tripsThen.map((p) => p.t.title).join(" · ") : "";
+    const shapes = world.features.filter((f) => tl.went.has(f.properties.NAME));
     const at = shapes.length ? d3.geoCentroid({ type: "FeatureCollection", features: shapes }) : tripsThen[0]?.at;
     if (at) tl.target = [-at[0], -Math.max(-45, Math.min(45, at[1]))];
     // Busy years linger; quiet ones pass quickly.
-    tl.next = performance.now() + (fresh.length || tripsThen.length ? 2400 : 500);
+    tl.next = performance.now() + (went.length || tripsThen.length ? 2400 : 500);
     if (tl.year >= tl.to) setPlaying(false);
     summary();
   }
@@ -398,9 +429,15 @@
   $("globe-list").addEventListener("change", (e) => {
     const y = e.target.dataset.year;
     if (y) {
-      const v = parseInt(e.target.value, 10), years = { ...(saved.years || {}) };
-      if (v >= 1900 && v <= new Date().getFullYear() && v !== autoYear.get(y)) years[y] = v; else delete years[y];
-      saved = { ...saved, years };
+      // The years as typed, any order or separator: the trips' years you left out are taken off, new ones added.
+      const now = new Date().getFullYear(), from = [...(autoYears.get(y) || [])];
+      const typed = [...new Set((e.target.value.match(/\d{4}/g) || []).map(Number).filter((v) => v >= 1900 && v <= now))];
+      const years = { ...(saved.years || {}) }, skip = { ...(saved.skip || {}) };
+      const add = typed.filter((v) => !from.includes(v)).sort(), off = from.filter((v) => !typed.includes(v)).sort();
+      if (add.length) years[y] = add; else delete years[y];
+      if (off.length) skip[y] = off; else delete skip[y];
+      saved = { ...saved, years, skip };
+      e.target.value = yearsOf(y).join(", ");
       save(); return;
     }
     const n = e.target.dataset.country;

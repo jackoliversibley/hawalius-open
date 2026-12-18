@@ -117,7 +117,8 @@ export async function api(request, env, url, user, deps) {
   if (!user) return json({ error: "Enter your login code first" }, 401);
   // A shared code can be forwarded, so it only ever views: no saving, uploading or deleting.
   if (user.shared && method !== "GET" && method !== "HEAD") return json({ error: "A shared code can only view trips. Ask an admin to add you by email to make changes." }, 403);
-  // Countries you've been to, as you've changed them on the globe (src/globe.js): { add: [names], remove: [names] }.
+  // Countries you've been to, as you've changed them on the globe (src/globe.js): { add: [names], remove: [names],
+  // years: { name: [years typed] }, skip: { name: [trip years taken off] } }.
   // Yours alone, kept in R2 beside nothing else of yours; a shared code never gets here for a PUT (above).
   if (parts[0] === "me" && parts[1] === "countries" && !parts[2]) {
     const key = `people/${user.id}/countries.json`;
@@ -126,10 +127,12 @@ export async function api(request, env, url, user, deps) {
       let body;
       try { body = await request.json(); } catch { return json({ error: "Send JSON" }, 400); }
       const list = (x) => (Array.isArray(x) ? [...new Set(x.filter((n) => typeof n === "string" && n.length <= 80))].slice(0, 400) : []);
-      // The year each was first visited, for the timeline (typed by hand, or a correction to the photos' year).
-      const years = Object.fromEntries(Object.entries(body?.years && typeof body.years === "object" ? body.years : {})
-        .filter(([n, y]) => n.length <= 80 && Number.isInteger(y) && y >= 1900 && y <= 2100).slice(0, 400));
-      const out = { add: list(body?.add), remove: list(body?.remove), years };
+      // Per country, years for the timeline: years typed by hand, and skip, trip years taken off. Each is a list of
+      // years; an older save's single year is read as a list of one.
+      const yearMap = (x) => Object.fromEntries(Object.entries(x && typeof x === "object" && !Array.isArray(x) ? x : {})
+        .map(([n, y]) => [n, [...new Set((Array.isArray(y) ? y : [y]).filter((v) => Number.isInteger(v) && v >= 1900 && v <= 2100))].sort((a, b) => a - b).slice(0, 120)])
+        .filter(([n, y]) => n.length <= 80 && y.length).slice(0, 400));
+      const out = { add: list(body?.add), remove: list(body?.remove), years: yearMap(body?.years), skip: yearMap(body?.skip) };
       await env.MEDIA.put(key, JSON.stringify(out), { httpMetadata: { contentType: "application/json" } });
       return json(out);
     }
