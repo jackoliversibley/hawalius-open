@@ -215,7 +215,7 @@ export function layoutSlides(items, o = {}) {
   while (i < items.length) {
     const it = items[i];
     if (it.card) { out.push({ layout: "card", photos: [], card: it.card }); i++; continue; }
-    if (it.map != null) { out.push({ layout: "map", photos: [], map: it.map, ...(it.side ? { side: it.side } : {}) }); i++; continue; }
+    if (it.map != null) { out.push({ layout: "map", photos: [], map: it.map, ...(it.side ? { side: it.side } : {}), ...(it.along?.length ? { along: it.along, corner: it.corner } : {}) }); i++; continue; }
     if (it.layout || o.layouts === "one") {
       const n = { one: 1, two: 2, three: 3, four: 4, mosaic: 6 }[it.layout || "one"] || 1;
       const ph = items.slice(i, i + n).filter((x) => x.photo);
@@ -332,6 +332,7 @@ export function checkShow(x) {
     let u = null;
     try { u = new URL(x.url); } catch {}
     if (!u || u.protocol !== "https:" || String(x.url).length > 500) bad.push("url must be an https address");
+    if (x.trips !== undefined && (!Array.isArray(x.trips) || x.trips.length > 50 || x.trips.some((t) => !/^[a-z0-9-]{1,80}$/.test(t)))) bad.push("trips must list trip ids");
   }
   if (x.kind === "slideshow") {
     if (!Array.isArray(x.items) || !x.items.length || x.items.length > 400) bad.push("items must list 1 to 400 photos and cards");
@@ -351,7 +352,8 @@ export function checkShow(x) {
   return bad.slice(0, 20);
 }
 // The trips a show's photos come from.
-export const tripsOfShow = (x) => [...new Set((x?.items || []).filter((it) => it.src).map((it) => it.src.split("/")[1]))];
+// The trips a show is from: its photos' trips, or for a link the trips it was saved with (the Saved page's filter).
+export const tripsOfShow = (x) => x?.kind === "link" ? [...new Set(Array.isArray(x.trips) ? x.trips : [])] : [...new Set((x?.items || []).filter((it) => it.src).map((it) => it.src.split("/")[1]))];
 
 // ---------- Walkthroughs ----------
 // Saved ways to play a trip on its map (trip.walkthroughs, in the trip file). Each: { id, name, kind, photos: "hero" |
@@ -391,9 +393,10 @@ export function checkWalkthroughs(list, trip) {
     if (!["draw", "fly", "cut"].includes(w.journey)) bad.push(`${at}.journey must be draw, fly or cut`);
     if (!PACES.includes(w.pace)) bad.push(`${at}.pace must be beat, seconds or click`);
     if (w.seconds !== undefined && !(Number.isFinite(w.seconds) && w.seconds >= 1.5 && w.seconds <= 20)) bad.push(`${at}.seconds must be from 1.5 to 20`);
-    if (w.length !== undefined && w.length !== null && !(Number.isFinite(w.length) && w.length >= 30 && w.length <= 3600)) bad.push(`${at}.length must be seconds, from 30 to 3600`);
+    if (w.length !== undefined && w.length !== null && w.length !== "music" && !(Number.isFinite(w.length) && w.length >= 30 && w.length <= 3600)) bad.push(`${at}.length must be seconds (30 to 3600) or "music"`);
     if (w.mood !== undefined && !TEXT(w.mood, 30)) bad.push(`${at}.mood must be a word`);
-    if (w.music != null && w.music !== "auto" && !(/^[a-z0-9_-]{1,80}$/i.test(w.music.owner || "") && /^[a-z0-9-]{1,120}$/.test(w.music.id || ""))) bad.push(`${at}.music must be { owner, id }, "auto" or null`);
+    const track = (m) => /^[a-z0-9_-]{1,80}$/i.test(m?.owner || "") && /^[a-z0-9-]{1,120}$/.test(m?.id || "");
+    if (w.music != null && w.music !== "auto" && !(Array.isArray(w.music) ? w.music.length >= 1 && w.music.length <= 8 && w.music.every(track) : track(w.music))) bad.push(`${at}.music must be { owner, id }, a list of up to 8 of them, "auto" or null`);
     if (w.layouts !== undefined && !["auto", "one"].includes(w.layouts)) bad.push(`${at}.layouts must be auto or one`);
     if (w.people !== undefined && (!Array.isArray(w.people) || w.people.some((p) => !TEXT(p, 60)))) bad.push(`${at}.people must list names`);
     if (w.show !== undefined && (typeof w.show !== "object" || Object.values(w.show).some((v) => typeof v !== "boolean"))) bad.push(`${at}.show must be on/off switches`);
@@ -447,6 +450,35 @@ export function fitWalk(lists, { length, slot = 3, stopCost = 3 } = {}) {
   const share = room / total;
   const pick = (l, k) => (k >= l.length ? l : Array.from({ length: k }, (_, j) => l[Math.floor(((j + 0.5) * l.length) / k)]));
   return { lists: lists.map((l) => (l.length ? pick(l, Math.max(1, Math.round(l.length * share))) : l)), stretch: 1 };
+}
+// Several songs one after another as one: each beat map shifted by the songs before it (Jack, 18 Dec: "add
+// multiple songs"). maps[] are beat maps (scripts/beats.mjs) or null for a song not analysed (then only its length
+// counts, from durations[]).
+export function joinBeats(maps, durations = []) {
+  const out = { tempo: 0, beats: [], downbeats: [], phrases: [], loud: { step: 0.5, values: [] }, starts: [] };
+  let at = 0;
+  maps.forEach((m, k) => {
+    const len = m?.end || m?.duration || durations[k] || 0;
+    out.starts.push(at);
+    if (m) {
+      if (!out.tempo) out.tempo = m.tempo;
+      for (const key of ["beats", "downbeats", "phrases"]) out[key].push(...(m[key] || []).filter((t) => t < len).map((t) => Math.round((t + at) * 100) / 100));
+      // A new song starts a phrase.
+      if (k && !out.phrases.includes(Math.round(at * 100) / 100)) out.phrases.push(Math.round(at * 100) / 100);
+      const step = m.loud?.step || 0.5, vals = m.loud?.values || [];
+      for (let t = 0; t < len; t += out.loud.step) out.loud.values.push(vals[Math.floor(t / step)] ?? 0.5);
+    } else for (let t = 0; t < len; t += out.loud.step) out.loud.values.push(0.5);
+    at += len;
+  });
+  out.duration = out.end = Math.round(at * 100) / 100;
+  out.phrases.sort((a, b) => a - b);
+  return out;
+}
+// Roughly how long a walkthrough runs, in seconds: a slot a photo (pairs and grids share one) and a few seconds a stop
+// for the journey there. Used for the estimate in Create walkthrough.
+export function walkLength(lists, { slot = 3, stopCost = 3, stretch = 1 } = {}) {
+  const photos = lists.reduce((n, l) => n + l.length, 0), stops = lists.filter((l) => l.length).length;
+  return Math.round(photos * slot * stretch * 0.8 + stops * stopCost);
 }
 // A track for a mood: the library's that suits it, else any of yours, else the library's first.
 export function trackFor(tracks, mood) {

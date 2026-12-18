@@ -80,15 +80,19 @@ async function upload(file, onStep = () => {}) {
 
 const mins = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
 // A track picker: None, then each track (artist, title, length), and Upload a track. onPick({ owner, id } | null).
-// o.auto adds "Choose for me" (onPick("auto")), a track that suits the mood, picked when it plays.
+// o.auto adds "Choose for me" (onPick("auto")), a track that suits the mood, picked when it plays. o.multi picks
+// several songs to play one after another (onPick([{ owner, id }, ...]), in the order they were picked).
 function picker(host, chosen, onPick, o = {}) {
   const draw = (msg = "") => {
     const ts = tracks || [];
-    const on = (t) => chosen && chosen !== "auto" && t.owner === chosen.owner && t.id === chosen.id;
-    host.innerHTML = `<div class="ui-group tm-music-list" role="listbox" aria-label="Music">
+    const list = Array.isArray(chosen) ? chosen : chosen && chosen !== "auto" ? [chosen] : [];
+    const at = (t) => list.findIndex((m) => t.owner === m.owner && t.id === m.id);
+    const on = (t) => at(t) >= 0;
+    const total = list.reduce((n, m) => n + (ts.find((t) => t.owner === m.owner && t.id === m.id)?.duration || 0), 0);
+    host.innerHTML = `${o.multi ? `<p class="ui-footnote ui-secondary">${list.length > 1 ? `${list.length} songs, ${mins(total)} in all, played in the order picked.` : "Pick more than one to play them one after another."}</p>` : ""}<div class="ui-group tm-music-list" role="listbox" aria-label="Music">
       ${o.auto ? `<button class="ui-row tm-music-row" role="option" aria-selected="${chosen === "auto"}" data-track="auto"><span class="ui-row-main"><span class="ui-row-title">Choose for me</span><span class="ui-row-meta ui-secondary">A track that suits it</span></span></button>` : ""}
       <button class="ui-row tm-music-row" role="option" aria-selected="${!chosen}" data-track=""><span class="ui-row-main"><span class="ui-row-title">No music</span></span></button>
-      ${ts.map((t) => `<button class="ui-row tm-music-row" role="option" aria-selected="${on(t)}" data-track="${esc(t.owner)}/${esc(t.id)}"><span class="ui-row-main"><span class="ui-row-title">${esc(t.title)}</span>${t.library || t.artist ? `<span class="ui-row-meta ui-secondary">${esc(t.library ? ["Built in", ...(t.moods || []).slice(0, 2)].join(" · ") : t.artist)}</span>` : ""}</span><span class="ui-row-trail ui-secondary ui-num">${esc(mins(t.duration))}</span></button>`).join("")}
+      ${ts.map((t) => `<button class="ui-row tm-music-row" role="option" aria-selected="${on(t)}" data-track="${esc(t.owner)}/${esc(t.id)}"><span class="ui-row-main"><span class="ui-row-title">${esc(t.title)}</span>${t.library || t.artist ? `<span class="ui-row-meta ui-secondary">${esc(t.library ? ["Built in", ...(t.moods || []).slice(0, 2)].join(" · ") : t.artist)}</span>` : ""}</span><span class="ui-row-trail ui-secondary ui-num">${o.multi && list.length > 1 && on(t) ? `<span class="ui-chip">${at(t) + 1}</span> ` : ""}${esc(mins(t.duration))}</span></button>`).join("")}
     </div>
     <label class="ui-button tm-pill tm-music-up"><input type="file" accept=".m4a,.mp3,.aac,audio/mp4,audio/mpeg" hidden>Upload a track</label>
     <p class="ui-footnote ui-secondary tm-music-msg" aria-live="polite">${esc(msg || (ts.length ? "Your tracks are private: others only hear one in a show or walkthrough you put it in." : "No tracks yet. Upload an M4A or MP3 of your own."))}</p>`;
@@ -97,7 +101,12 @@ function picker(host, chosen, onPick, o = {}) {
     const b = e.target.closest("[data-track]");
     if (!b) return;
     const [owner, id] = b.dataset.track ? b.dataset.track.split("/") : [];
-    chosen = b.dataset.track === "auto" ? "auto" : owner ? { owner, id } : null;
+    if (o.multi && owner) {
+      const now = Array.isArray(chosen) ? chosen : chosen && chosen !== "auto" ? [chosen] : [];
+      const k = now.findIndex((m) => m.owner === owner && m.id === id);
+      const next = k >= 0 ? now.filter((_, j) => j !== k) : [...now, { owner, id }].slice(0, 8);
+      chosen = next.length > 1 ? next : next[0] || null;
+    } else chosen = b.dataset.track === "auto" ? "auto" : owner ? { owner, id } : null;
     draw();
     onPick(chosen);
   };

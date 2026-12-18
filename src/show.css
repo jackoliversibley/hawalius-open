@@ -98,12 +98,15 @@
 .tm-music-msg { margin: var(--ui-space-1) 0 0; }
 
 /* Walkthroughs on the map. */
-.tm-walk { position: fixed; z-index: 1350; right: var(--ui-space-4); top: 76px; width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 100px); overflow: auto; background: var(--ui-surface); color: var(--ui-ink);
+.tm-walk { position: fixed; z-index: 1350; right: var(--ui-space-4); top: 76px; width: min(380px, calc(100vw - 32px)); max-height: calc(100dvh - 76px - 112px); overflow: auto; background: var(--ui-surface); color: var(--ui-ink);
   border-radius: var(--ui-radius-xl); box-shadow: 0 8px 30px rgb(0 0 0 / 0.14); padding: var(--ui-space-4); box-sizing: border-box; }
 .tm-walk[hidden] { display: none; }
 .tm-walk h2 { margin: 0 0 var(--ui-space-3); }
 .tm-walk-form { display: flex; flex-direction: column; gap: var(--ui-space-3); }
 .tm-walk-form label { display: flex; flex-direction: column; gap: var(--ui-space-1); font-size: 13px; color: var(--ui-ink-2); }
+.tm-saved-trips { display: flex; flex-wrap: wrap; gap: var(--ui-space-2) var(--ui-space-4); border: 0; margin: 0 0 var(--ui-space-4); padding: 0; }
+.tm-saved-trips legend { width: 100%; margin-bottom: var(--ui-space-1); }
+.tm-saved-h { margin: var(--ui-space-4) 0 var(--ui-space-2); }
 label.tm-walk-check { display: flex; flex-direction: row; align-items: center; gap: var(--ui-space-2); font-size: 15px; color: var(--ui-ink); }
 .tm-walk-actions { display: flex; gap: var(--ui-space-2); flex-wrap: wrap; margin-top: var(--ui-space-2); }
 .tm-walk-list { list-style: none; margin: 0 0 var(--ui-space-3); padding: 0; }
@@ -125,3 +128,24 @@ label.tm-walk-check { display: flex; flex-direction: row; align-items: center; g
 .tm-walking body > :not(#map):not(.tm-show):not(script) { visibility: hidden !important; pointer-events: none !important; }
 .tm-shelf-empty { max-width: 620px; }
 .tm-shelf-empty ul { margin: var(--ui-space-3) 0 0; padding-left: 1.2em; display: grid; gap: var(--ui-space-2); }
+
+/* Photos taken on the way: small, in the corner the journey leaves free (src/show.js along()). */
+.tm-show-along { position: fixed; z-index: 3; width: min(220px, 34vw); pointer-events: none; opacity: 0; transition: opacity 0.5s ease; }
+.tm-show-along.on { opacity: 1; }
+.tm-along-tl { top: calc(var(--ui-space-4) + env(safe-area-inset-top)); left: var(--ui-space-4); }
+.tm-along-tr { top: calc(var(--ui-space-4) + env(safe-area-inset-top)); right: var(--ui-space-4); }
+.tm-along-bl { bottom: calc(96px + env(safe-area-inset-bottom)); left: var(--ui-space-4); }
+.tm-along-br { bottom: calc(96px + env(safe-area-inset-bottom)); right: var(--ui-space-4); }
+.tm-along-ph { position: absolute; inset: 0 0 auto 0; margin: 0; opacity: 0; transform: translateY(14px) scale(0.98); transition: opacity 0.6s ease, transform 0.9s cubic-bezier(.2, .7, .2, 1); }
+.tm-along-ph.on { opacity: 1; transform: none; }
+.tm-along-ph img { display: block; width: 100%; height: auto; border-radius: var(--ui-radius-md); box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); }
+.tm-along-ph figcaption { margin-top: 6px; display: inline-block; padding: 2px 8px; border-radius: 999px; background: rgb(0 0 0 / 0.55); color: #fff; }
+@media (prefers-reduced-motion: reduce) { .tm-along-ph { transition: opacity 0.2s linear; transform: none; } }
+/* A walkthrough keeps Pause and Stop in sight (Jack, 18 Dec): quiet when idle, never gone. */
+.tm-walking .tm-show-bar { pointer-events: auto; }
+.tm-walking .tm-show-idle .tm-show-bar { opacity: 0.5; }
+.tm-walking .tm-show-idle .tm-show-bar:hover { opacity: 1; }
+/* Where the photos on screen were taken (app.js markPhotos). */
+.tm-walk-mark { width: 26px; height: 26px; border-radius: 50%; box-sizing: border-box; border: 3px solid #fff; background: color-mix(in srgb, var(--ui-accent) 55%, transparent); box-shadow: 0 0 0 2px var(--ui-accent), 0 2px 10px rgb(0 0 0 / 0.4); animation: tm-walk-mark 1.6s ease-out infinite; }
+@keyframes tm-walk-mark { 0% { box-shadow: 0 0 0 2px var(--ui-accent), 0 0 0 0 color-mix(in srgb, var(--ui-accent) 60%, transparent); } 100% { box-shadow: 0 0 0 2px var(--ui-accent), 0 0 0 16px transparent; } }
+@media (prefers-reduced-motion: reduce) { .tm-walk-mark { animation: none; } }

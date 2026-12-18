@@ -226,7 +226,7 @@ export async function showsApi(request, env, parts, user, json, ctx) {
       const now = new Date().toISOString();
       const show = {
         format: "hawalius-show", id, owner: user.id, title: body.title.trim(), kind: body.kind, visibility: body.visibility || "me",
-        ...(body.kind === "slideshow" ? { items: body.items, music: body.music || null, pace: body.pace || (body.music ? "beat" : "seconds"), seconds: body.seconds || 4, ages: !!body.ages } : { url: body.url }),
+        ...(body.kind === "slideshow" ? { items: body.items, music: body.music || null, pace: body.pace || (body.music ? "beat" : "seconds"), seconds: body.seconds || 4, ages: !!body.ages } : { url: body.url, ...(body.trips?.length ? { trips: [...new Set(body.trips)] } : {}) }),
         cover: body.cover || (body.items || []).find((x) => x.src)?.src || null,
         token: body.visibility === "link" ? (old?.visibility === "link" && old.token) || randomToken() : null,
         created: old?.created || now, saved: now,
@@ -246,7 +246,7 @@ export async function showsApi(request, env, parts, user, json, ctx) {
 }
 
 const summary = (s, user) => ({ id: s.id, title: s.title, kind: s.kind, visibility: s.visibility, mine: s.owner === user.id, cover: s.cover || null, url: s.kind === "link" ? s.url : undefined,
-  music: s.music || null, pace: s.pace, seconds: s.seconds, ages: s.ages, count: (s.items || []).filter((x) => x.src).length, saved: s.saved, created: s.created });
+  music: s.music || null, pace: s.pace, seconds: s.seconds, ages: s.ages, count: (s.items || []).filter((x) => x.src).length, trips: tripsOfShow(s), saved: s.saved, created: s.created });
 const linkOf = (request, s) => `${new URL(request.url).origin}/shared/show/${s.id}.${s.token}`;
 
 // /shared/show/<id>.<token>: a show anyone with its link can watch, without a login code, until its maker turns the

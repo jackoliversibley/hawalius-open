@@ -381,9 +381,9 @@ The plan, so the people model is ready for it: an `identities` table (provider, 
 `login_codes`. Signing in with Google matches a verified email to a person an admin has already added (no self sign-up),
 then sets the same `hw_session` cookie. Codes keep working, so people without Google can still sign in.
 
-## Shows, music and walkthroughs
+## Saved, music and walkthroughs
 
-- **Shows** (the play button in the top bar, or W): slideshows made in Hawalius or by Claude, and saved links to pages
+- **Saved** (in the trip menu at the top left, or W): slideshows made in Hawalius or by Claude, and saved links to pages
   made elsewhere, such as a claude.ai artifact. A slideshow is `shows/<id>.json` in the media store ([`worker/shows.js`](worker/shows.js),
   [`scripts/shows.mjs`](scripts/shows.mjs)). It can be seen by its maker only (the default), by everyone who can see
   all its trips, or by anyone with its link (`/shared/show/<id>.<token>`, turned off by changing who can watch).

@@ -5,6 +5,35 @@
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const rankOf = (p) => p?.best ?? p?.score ?? -1;
 
+// "On the way" or "at the stop" (Jack, 18 Dec): a photo with its own GPS, well away from both ends of a journey and
+// close to the line between them, was taken on the way to the stop rather than at it. Shared: walkthroughs play these
+// while the vehicle travels (src/walk.js), and the trip view can use waysOf (app.js TM.onTheWay).
+export function onTheWay(photos, from, to) {
+  if (!from || !to || from.lat == null || to.lat == null) return [];
+  const R = 6371, rad = Math.PI / 180;
+  const xy = (p) => [p.lng * rad * R * Math.cos(((from.lat + to.lat) / 2) * rad), p.lat * rad * R];
+  const [ax, ay] = xy(from), [bx, by] = xy(to), len = Math.hypot(bx - ax, by - ay);
+  if (len < 20) return [];
+  return photos.filter((p) => {
+    if (p.lat == null || p.lng == null) return false;
+    const [px, py] = xy(p);
+    const u = ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / (len * len);
+    if (u < 0.12 || u > 0.88) return false;
+    const off = Math.abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / len;
+    return off < Math.max(10, len * 0.25);
+  });
+}
+// For a whole trip: each photo taken on the way, by its src, to the id of the stop it was on the way to.
+export function waysOf(trip, photosOf) {
+  const out = new Map();
+  (trip?.stops || []).forEach((s, i) => {
+    const prev = trip.stops[i - 1];
+    if (!prev) return;
+    for (const p of onTheWay([...photosOf(s), ...photosOf(prev)], prev, s)) if (!out.has(p.src)) out.set(p.src, s.id);
+  });
+  return out;
+}
+
 // One entry per photo: { key, p, t (trip), s (stop or null), i (stop number from 0, or -1) }.
 export function entriesOf(trips) {
   const out = [];

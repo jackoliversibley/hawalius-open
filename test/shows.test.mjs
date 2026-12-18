@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { analyse, checkBeats, loudAt } from "../scripts/beats.mjs";
+import * as S from "../scripts/shows.mjs";
+import * as PF from "../scripts/photo-filter.mjs";
 import { ageOn, ageText, fromBirthday, findPhotos, pickPhotos, layoutSlides, chooseTransitions, timeSlides, checkShow, checkWalkthroughs, walkthrough, walkPhotos, birthdays, fitWalk, trackFor } from "../scripts/shows.mjs";
 import { entriesOf } from "../scripts/photo-filter.mjs";
 import { checkEdits, tidyEdits, withEdits } from "../scripts/faces.mjs";
@@ -268,4 +270,26 @@ test("the built-in library: everyone can pick and play it, in parts, with exact 
   assert.equal((await call(c2, "/api/music/library/coastline/beats")).status, 200);
   assert.equal((await call(c2, "/api/music/library/coastline/beats", { method: "PUT", body: "{}" })).status, 403);
   assert.equal((await call(c2, "/api/music/library/nope")).status, 404);
+});
+
+test("joinBeats plays songs one after another as one beat map", () => {
+  const a = { tempo: 120, beats: [0, 0.5, 1], downbeats: [0, 2], phrases: [0], loud: { step: 0.5, values: [0.2, 0.4, 0.6, 0.8] }, end: 2 };
+  const b = { tempo: 90, beats: [0, 1], downbeats: [0], phrases: [0], loud: { step: 0.5, values: [1, 1] }, end: 1 };
+  const j = S.joinBeats([a, b]);
+  assert.equal(j.duration, 3);
+  assert.deepEqual(j.starts, [0, 2]);
+  assert.deepEqual(j.downbeats, [0, 2]);
+  assert.ok(j.phrases.includes(2));
+  assert.equal(j.tempo, 120);
+});
+
+test("onTheWay keeps only photos along the journey between two stops", () => {
+  const from = { lat: 48.4, lng: -123.4 }, to = { lat: 48.8, lng: -122.5 };
+  const mid = { src: "a", lat: 48.6, lng: -122.95 }, atEnd = { src: "b", lat: 48.8, lng: -122.5 }, off = { src: "c", lat: 49.6, lng: -121 }, none = { src: "d" };
+  assert.deepEqual(PF.onTheWay([mid, atEnd, off, none], from, to).map((p) => p.src), ["a"]);
+});
+
+test("a walkthrough can last as long as its music, with several songs", () => {
+  const t = { stops: [{ id: "a" }], walkthroughs: [{ id: "w", name: "W", kind: "top", photos: "top", top: 4, place: "right", journey: "draw", pace: "beat", length: "music", music: [{ owner: "library", id: "coastline" }, { owner: "admin", id: "dean-town" }] }] };
+  assert.deepEqual(S.checkWalkthroughs(t.walkthroughs, t), []);
 });
