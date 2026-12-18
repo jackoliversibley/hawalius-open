@@ -228,15 +228,16 @@ export const SHOW_TOOLS = [
   {
     name: "save_walkthrough",
     title: "Save a trip walkthrough",
-    description: "Saves a walkthrough on a trip: a way to play it on its map, stop by stop, with music. Start from a kind (highlights: the best photo a stop; top: the best few; everything: all photos in order; story: with each stop's writing; people: only photos with chosen people) and change any setting. Everyone who can see the trip can run it from Walkthrough on its map. Replaces one with the same walkthrough_id.",
+    description: "Saves a walkthrough on a trip: a way to play it on its map, stop by stop, with music. Start from a kind (highlights, the default: about four a stop, spread over its places; hero: the best photo a stop; top: the best few; everything: all photos in order; story: with each stop's writing; people: only photos with chosen people) and change any setting. Music is chosen to suit it unless you pass one (or null for none); length is how many seconds it should last (photos are shared out to fit). Everyone who can see the trip can run it from Walkthrough on its map. Replaces one with the same walkthrough_id.",
     inputSchema: { type: "object", properties: {
       trip_id: { type: "string" }, walkthrough_id: { type: "string" }, name: { type: "string" },
-      kind: { type: "string", enum: Object.keys(WALK_KINDS), default: "top" },
+      kind: { type: "string", enum: Object.keys(WALK_KINDS), default: "highlights" },
       photos: { type: "string", enum: ["hero", "top", "all"] }, top: { type: "integer", minimum: 1, maximum: 10 },
       stops: { type: "array", items: { type: "string" }, description: "Only these stop ids (all when left out)" },
       place: { type: "string", enum: ["right", "top", "full"] }, journey: { type: "string", enum: ["draw", "fly", "cut"] },
       pace: { type: "string", enum: ["beat", "seconds", "click"] }, seconds: { type: "number", minimum: 1.5, maximum: 20 },
-      layouts: { type: "string", enum: ["auto", "one"] }, music: MUSIC,
+      layouts: { type: "string", enum: ["auto", "one"] }, music: { anyOf: [MUSIC, { type: "string", enum: ["auto"] }, { type: "null" }] },
+      length: { type: "integer", minimum: 30, maximum: 3600, description: "Seconds it should last; leave out for as long as its photos take" },
       show: { type: "object", properties: { captions: { type: "boolean" }, places: { type: "boolean" }, dates: { type: "boolean" }, ages: { type: "boolean" }, writing: { type: "boolean" } } },
       people: { type: "array", items: { type: "string" } }, default: { type: "boolean", description: "Play this one first" },
     }, required: ["trip_id", "name"] },
@@ -244,9 +245,9 @@ export const SHOW_TOOLS = [
     async run(c, a) {
       const t = await c.load(a.trip_id, "edit");
       const list = Array.isArray(t.trip.walkthroughs) ? t.trip.walkthroughs : [];
-      const keys = ["photos", "top", "stops", "place", "journey", "pace", "seconds", "layouts", "music", "people", "default"];
+      const keys = ["photos", "top", "stops", "place", "journey", "pace", "seconds", "layouts", "music", "length", "people", "default"];
       const id = a.walkthrough_id || slug(a.name) || "walkthrough";
-      const w = walkthrough(a.kind || "top", { id, name: a.name, ...Object.fromEntries(keys.filter((k) => a[k] !== undefined).map((k) => [k, a[k]])), ...(a.show ? { show: a.show } : {}) });
+      const w = walkthrough(a.kind || "highlights", { id, name: a.name, ...Object.fromEntries(keys.filter((k) => a[k] !== undefined).map((k) => [k, a[k]])), ...(a.show ? { show: a.show } : {}) });
       if (!w.default) delete w.default; else for (const x of list) delete x.default;
       if (!w.people?.length) delete w.people;
       const at = list.findIndex((x) => x.id === id);

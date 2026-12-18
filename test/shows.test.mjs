@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { analyse, checkBeats, loudAt } from "../scripts/beats.mjs";
-import { ageOn, ageText, fromBirthday, findPhotos, pickPhotos, layoutSlides, chooseTransitions, timeSlides, checkShow, checkWalkthroughs, walkthrough, walkPhotos, birthdays } from "../scripts/shows.mjs";
+import { ageOn, ageText, fromBirthday, findPhotos, pickPhotos, layoutSlides, chooseTransitions, timeSlides, checkShow, checkWalkthroughs, walkthrough, walkPhotos, birthdays, fitWalk, trackFor } from "../scripts/shows.mjs";
 import { entriesOf } from "../scripts/photo-filter.mjs";
 import { checkEdits, tidyEdits, withEdits } from "../scripts/faces.mjs";
 import { validate } from "../scripts/validate.mjs";
@@ -119,9 +119,34 @@ test("shows and walkthroughs are checked", () => {
 test("a walkthrough picks the hero, the top few skipping copies, or everything", () => {
   const { trips } = library();
   const t = trips[0], s = t.stops[0];
-  assert.deepEqual(walkPhotos(walkthrough("highlights"), t, s, t.photos).map((p) => p.src), ["photos/a/x.jpg"]);
+  assert.deepEqual(walkPhotos(walkthrough("hero"), t, s, t.photos).map((p) => p.src), ["photos/a/x.jpg"]);
   assert.deepEqual(walkPhotos(walkthrough("top", { top: 3 }), t, s, t.photos).map((p) => p.src), ["photos/a/e2.jpg", "photos/a/x.jpg"]);
   assert.equal(walkPhotos(walkthrough("everything"), t, s, t.photos).length, 3);
+  // The default plays a few a stop, with music chosen for it.
+  assert.equal(walkthrough().photos, "top");
+  assert.equal(walkthrough().music, "auto");
+  assert.deepEqual(checkWalkthroughs([walkthrough("highlights", { id: "h", name: "H", length: 120 })], t), []);
+  assert.ok(checkWalkthroughs([walkthrough("highlights", { id: "h", name: "H", length: 5 })], t).length);
+});
+
+test("a walkthrough spreads a stop's photos over its places, and fits a length", () => {
+  const t = { id: "a", stops: [{ id: "s1", places: [{ id: "lake" }, { id: "town" }] }] };
+  const photos = [{ src: "a", at: "lake", score: 90 }, { src: "b", at: "lake", score: 85 }, { src: "c", at: "town", score: 40 }, { src: "d", score: 60 }];
+  assert.deepEqual(walkPhotos(walkthrough("top", { top: 3 }), t, t.stops[0], photos).map((p) => p.src).sort(), ["a", "c", "d"]);
+  const lists = [[1, 2, 3, 4, 5, 6, 7, 8], [1, 2], [1, 2, 3, 4]];
+  // 60 seconds, 3 stops at 3 s each, 3 s a photo: room for 17 photos, so all 14 stay and each stays a little longer.
+  const loose = fitWalk(lists, { length: 60, slot: 3, stopCost: 3 });
+  assert.equal(loose.lists, lists);
+  assert.ok(loose.stretch > 1.1 && loose.stretch < 1.3);
+  // 30 seconds: room for 7, shared out with at least one a stop.
+  const tight = fitWalk(lists, { length: 30, slot: 3, stopCost: 3 });
+  assert.deepEqual(tight.lists.map((l) => l.length), [4, 1, 2]);
+  assert.equal(fitWalk(lists, {}).stretch, 1);
+  // Music for a mood: the library's that suits it first.
+  const tracks = [{ owner: "admin", id: "mine", moods: ["upbeat"] }, { owner: "library", id: "calm-one", moods: ["calm"] }, { owner: "library", id: "up", moods: ["upbeat"] }];
+  assert.deepEqual(trackFor(tracks, "upbeat"), { owner: "library", id: "up" });
+  assert.deepEqual(trackFor(tracks.slice(0, 1), "calm"), { owner: "admin", id: "mine" });
+  assert.equal(trackFor([], "calm"), null);
 });
 
 // ---------- The API ----------

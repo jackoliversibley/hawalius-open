@@ -72,8 +72,8 @@ function render() {
   if (!st) return;
   const head = `<header class="tm-shelf-head">
     <button class="ui-button tm-pill" data-act="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>${st.view === "list" ? "Map" : "Shows"}</span></button>
-    <h1 class="ui-title">${st.view === "build" ? (st.b.id ? "Edit slideshow" : "New slideshow") : st.view === "link" ? "Add a link" : "Shows"}</h1>
-    ${st.view === "list" ? `<button class="ui-button tm-pill" data-act="link">${LINK}<span>Add a link</span></button><button class="ui-button ui-button--primary" data-act="new">New slideshow</button>` : ""}
+    <h1 class="ui-title">${st.view === "build" ? (st.b.id ? "Edit slideshow" : "New slideshow") : st.view === "link" ? "Save a Claude artifact" : "Shows"}</h1>
+    ${st.view === "list" ? `<button class="ui-button tm-pill" data-act="link" title="Keep the link to a slideshow or page Claude made for you on claude.ai">${LINK}<span>Save a Claude artifact</span></button><button class="ui-button ui-button--primary" data-act="new">New slideshow</button>` : ""}
   </header>`;
   page().innerHTML = head + `<div class="tm-shelf-body">${st.view === "build" ? buildHTML() : st.view === "link" ? linkHTML() : listHTML()}</div>`;
   if (st.view === "build") TM.music.picker(page().querySelector("[data-music]"), st.b.music, (m) => { st.b.music = m; st.b.beats = null; fitLine(); });
@@ -81,7 +81,12 @@ function render() {
 
 function listHTML() {
   if (!st.shows) return `<ul class="tm-shelf-grid">${[1, 2, 3].map(() => `<li><div class="tm-show-tile-img ui-skeleton"></div></li>`).join("")}</ul>`;
-  if (!st.shows.length) return `<p class="ui-secondary">No shows yet. Make a slideshow from your photos, or add a link to one Claude made for you.</p>`;
+  if (!st.shows.length) return `<div class="tm-shelf-empty"><p class="ui-headline">No shows yet. Three ways to make one:</p>
+    <ul class="ui-secondary">
+      <li><strong>New slideshow:</strong> pick an idea, such as someone over the years, and Hawalius picks the photos and times them to the music.</li>
+      <li><strong>Ask Claude:</strong> with Hawalius connected to Claude (Settings, Connectors), ask for "a slideshow of the kids over the years". It saves here by itself.</li>
+      <li><strong>Save a Claude artifact:</strong> if Claude made you a page on claude.ai, such as an interactive slideshow, keep its link here with the rest.</li>
+    </ul></div>`;
   return `<p class="ui-summary ui-secondary">${st.shows.length} show${st.shows.length === 1 ? "" : "s"}. Slideshows play here; links open where they were made.</p>
   <ul class="tm-shelf-grid">${st.shows.map((s) => `<li><button class="tm-show-tile" data-show="${esc(s.id)}">
     <span class="tm-show-tile-img"${s.cover ? ` style="background-image:url('${esc(s.cover).replace(/'/g, "%27")}')"` : ""}>${s.cover ? "" : s.kind === "link" ? LINK : PLAY}</span>
@@ -94,7 +99,7 @@ const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ""; }
 function linkHTML() {
   const b = st.b;
   return `<div class="tm-build-form">
-    <p class="ui-secondary">Save a link to a slideshow or page made somewhere else, such as one Claude made for you on claude.ai. It opens only for people it's shared with there.</p>
+    <p class="ui-secondary">When Claude makes you something on claude.ai from your photos, such as an interactive slideshow (an artifact), paste its link here to keep it with your shows. Copy the link from the artifact's Share or Publish button. It opens only for people it's shared with on claude.ai; slideshows saved by Claude through Hawalius appear here by themselves.</p>
     <label>Title<input class="ui-input" data-f="title" value="${esc(b.title)}" maxlength="100"></label>
     <label>Address<input class="ui-input" data-f="url" value="${esc(b.url)}" placeholder="https://claude.ai/…" inputmode="url"></label>
     <label>Cover photo (optional)<select class="tm-select" data-f="cover">${options([["", "None"], ...coverChoices()], b.cover || "")}</select></label>

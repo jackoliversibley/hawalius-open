@@ -80,11 +80,13 @@ async function upload(file, onStep = () => {}) {
 
 const mins = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
 // A track picker: None, then each track (artist, title, length), and Upload a track. onPick({ owner, id } | null).
-function picker(host, chosen, onPick) {
+// o.auto adds "Choose for me" (onPick("auto")), a track that suits the mood, picked when it plays.
+function picker(host, chosen, onPick, o = {}) {
   const draw = (msg = "") => {
     const ts = tracks || [];
-    const on = (t) => chosen && t.owner === chosen.owner && t.id === chosen.id;
+    const on = (t) => chosen && chosen !== "auto" && t.owner === chosen.owner && t.id === chosen.id;
     host.innerHTML = `<div class="ui-group tm-music-list" role="listbox" aria-label="Music">
+      ${o.auto ? `<button class="ui-row tm-music-row" role="option" aria-selected="${chosen === "auto"}" data-track="auto"><span class="ui-row-main"><span class="ui-row-title">Choose for me</span><span class="ui-row-meta ui-secondary">A track that suits it</span></span></button>` : ""}
       <button class="ui-row tm-music-row" role="option" aria-selected="${!chosen}" data-track=""><span class="ui-row-main"><span class="ui-row-title">No music</span></span></button>
       ${ts.map((t) => `<button class="ui-row tm-music-row" role="option" aria-selected="${on(t)}" data-track="${esc(t.owner)}/${esc(t.id)}"><span class="ui-row-main"><span class="ui-row-title">${esc(t.title)}</span>${t.library || t.artist ? `<span class="ui-row-meta ui-secondary">${esc(t.library ? ["Built in", ...(t.moods || []).slice(0, 2)].join(" · ") : t.artist)}</span>` : ""}</span><span class="ui-row-trail ui-secondary ui-num">${esc(mins(t.duration))}</span></button>`).join("")}
     </div>
@@ -95,7 +97,7 @@ function picker(host, chosen, onPick) {
     const b = e.target.closest("[data-track]");
     if (!b) return;
     const [owner, id] = b.dataset.track ? b.dataset.track.split("/") : [];
-    chosen = owner ? { owner, id } : null;
+    chosen = b.dataset.track === "auto" ? "auto" : owner ? { owner, id } : null;
     draw();
     onPick(chosen);
   };

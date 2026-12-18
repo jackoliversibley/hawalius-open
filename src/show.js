@@ -12,7 +12,7 @@ window.ShowPlayer = (() => {
 const S = () => window.Shows;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-const TRANS = { cut: 0, fade: 0.6, push: 0.55, zoom: 0.6, build: 0.45, match: 0.7, fly: 0.5 };
+const TRANS = { cut: 0, fade: 0.6, float: 0.9, push: 0.55, zoom: 0.6, build: 0.45, match: 0.7, fly: 0.5 };
 const ICON = {
   close: '<path d="M18 6 6 18M6 6l12 12"/>', back: '<path d="m15 18-6-6 6-6"/>', next: '<path d="m9 18 6-6-6-6"/>',
   play: '<path d="M7 4v16l13-8z"/>', pause: '<path d="M7 4h3v16H7zM14 4h3v16h-3z"/>',
@@ -22,11 +22,13 @@ const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 
 // Plans the slides: layouts, transitions and times.
 function plan(o) {
-  const items = o.items.map((it) => (it.card ? { card: it.card } : it.map != null ? { map: it.map } : { photo: it, group: it.group ?? it.stop ?? it.trip, hero: it.hero, layout: it.layout, transition: it.transition }));
-  let slides = S().layoutSlides(items, { layouts: o.layouts === "one" ? "one" : "auto" });
+  const items = o.items.map((it) => (it.card ? { card: it.card, side: it.side } : it.map != null ? { map: it.map, side: it.side } : { photo: it, group: it.group ?? it.stop ?? it.trip, hero: it.hero, layout: it.layout, transition: it.transition, side: it.side }));
+  let slides = S().layoutSlides(items, { layouts: o.layouts === "one" ? "one" : "auto", column: o.place === "right" });
   const beats = o.pace === "beat" ? o.music?.beats : null;
-  const draft = S().timeSlides(slides, beats, { seconds: o.seconds });
+  const draft = S().timeSlides(slides, beats, { seconds: o.seconds, stretch: o.stretch });
   slides = S().chooseTransitions(draft.slides, (n) => window.Beats?.loudAt?.(beats, draft.slides[n]?.at || 0) ?? 0.5, { match: o.match });
+  // One way in and out for every slide (a walkthrough's photos float in and float away over the map).
+  if (o.transition) slides = slides.map((s) => ({ ...s, transition: o.transition }));
   return { slides, fits: draft.fits, length: draft.length, dropped: draft.dropped || 0 };
 }
 
@@ -60,7 +62,7 @@ function play(o) {
   let shown = -1, paused = false, raf = 0, startAt = performance.now(), pausedAt = 0, closed = false, mapWait = null;
   const clickPace = o.pace === "click";
   // Clicking through yourself: the music is a soundtrack that loops on.
-  if (audio && clickPace) audio.loop = true;
+  if (audio && (clickPace || o.loop)) audio.loop = true;
   const now = () => (audio && !audio.paused ? audio.currentTime : (paused ? pausedAt : (performance.now() - startAt) / 1000));
   const count = () => { const n = slides.filter((s) => s.layout !== "map" && s.layout !== "card").length; const at = slides.slice(0, shown + 1).filter((s) => s.layout !== "map" && s.layout !== "card").length; root.querySelector(".tm-show-count").textContent = n ? `${at} of ${n}` : ""; };
 
@@ -79,6 +81,8 @@ function play(o) {
     stage.append(el);
     requestAnimationFrame(() => { el.classList.add("on"); if (prev) { prev.classList.remove("on"); prev.classList.add(`off`, `tm-t-${t}`); setTimeout(() => prev.remove(), (TRANS[t] || 0.1) * 1000 + 400); } });
     root.classList.toggle("tm-show-mapping", s.layout === "map");
+    // Beside the map, the photos can move from one side to the other (a walkthrough's stops take turns).
+    if (s.side && o.place === "right") { root.classList.toggle("tm-show-left", s.side === "left"); root.classList.toggle("tm-show-right", s.side !== "left"); }
     shown = k;
     count();
     // Warm the next few photos.
@@ -100,6 +104,13 @@ function play(o) {
   function end() {
     if (closed || root.classList.contains("tm-show-ended")) return;
     root.classList.add("tm-show-ended");
+    // No end card (a walkthrough): the last photo floats away, the music fades, and you're back where you were.
+    if (o.endCard === false) {
+      stage.querySelectorAll(".tm-slide.on").forEach((x) => { x.classList.remove("on"); x.classList.add("off"); });
+      if (audio) { const fade = setInterval(() => { audio.volume = Math.max(0, audio.volume - 0.1); if (audio.volume <= 0.01) clearInterval(fade); }, 80); }
+      setTimeout(close, 1100);
+      return;
+    }
     if (audio) { const fade = setInterval(() => { audio.volume = Math.max(0, audio.volume - 0.08); if (audio.volume <= 0.01) { clearInterval(fade); audio.pause(); } }, 80); }
     const card = document.createElement("div");
     card.className = "tm-slide tm-l-card tm-t-fade";

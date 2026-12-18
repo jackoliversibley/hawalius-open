@@ -484,6 +484,13 @@ function drawDetail() {
 const barBottom = () => $("bar").getBoundingClientRect().bottom;
 new ResizeObserver(() => document.documentElement.style.setProperty("--bar-b", `${Math.round(barBottom())}px`)).observe($("bar"));
 function padding() {
+  // A walkthrough playing: keep the stop clear of its photos (on the right, or along the top).
+  const stage = document.documentElement.classList.contains("tm-walking") && document.querySelector(".tm-show-right .tm-show-stage, .tm-show-left .tm-show-stage, .tm-show-top .tm-show-stage");
+  if (stage) {
+    const r = stage.getBoundingClientRect(), top = stage.closest(".tm-show-top") || r.left < innerWidth * 0.3;
+    if (top) return { paddingTopLeft: [40, r.bottom + 24], paddingBottomRight: [40, 110] };
+    return stage.closest(".tm-show-left") ? { paddingTopLeft: [r.right + 32, 40], paddingBottomRight: [40, 110] } : { paddingTopLeft: [40, 40], paddingBottomRight: [Math.max(40, innerWidth - r.left + 32), 110] };
+  }
   // The small map preview beside Edit trip has nothing over it.
   if (document.body.classList.contains("tm-editing")) return { paddingTopLeft: [24, 24], paddingBottomRight: [24, 24] };
   const st = $("strip"), top = st.hidden ? 0 : st.getBoundingClientRect().bottom + 16;

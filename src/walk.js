@@ -9,6 +9,7 @@ const TM = window.TM;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const options = (list, v) => list.map(([k, l]) => `<option value="${esc(k)}"${String(k) === String(v) ? " selected" : ""}>${esc(l)}</option>`).join("");
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const LENGTHS = [["", "As long as it takes"], ["60", "1 minute"], ["120", "2 minutes"], ["180", "3 minutes"], ["300", "5 minutes"], ["600", "10 minutes"]];
 const SHOWS = [["captions", "Captions"], ["places", "Place names"], ["dates", "Dates"], ["ages", "Ages (where a birthday is set)"], ["writing", "Each stop's writing, as a card"]];
 
 let w = null; // { view: list | make, trip, form, msg, signals }
@@ -69,7 +70,8 @@ function render() {
     <label>Photos sit<select class="tm-select" data-f="place">${options([["right", "Big, on the right"], ["top", "Along the top"], ["full", "Full screen, map between stops"]], f.place)}</select></label>
     <label>Between stops<select class="tm-select" data-f="journey">${options([["draw", "Draw the journey"], ["fly", "Fly there"], ["cut", "Jump"]], f.journey)}</select></label>
     <label>Pace<select class="tm-select" data-f="pace">${options([["beat", "To the music's beat"], ["seconds", "Seconds a photo"], ["click", "I'll click through"]], f.pace)}</select></label>
-    ${f.pace === "seconds" ? `<label>Seconds a photo<input class="ui-input" type="number" min="1.5" max="20" step="0.5" data-f="seconds" value="${f.seconds || 3}"></label>` : ""}
+    <label>How long<select class="tm-select" data-f="length">${options(LENGTHS, String(f.length || ""))}</select></label>
+    ${f.pace === "seconds" && !f.length ? `<label>Seconds a photo<input class="ui-input" type="number" min="1.5" max="20" step="0.5" data-f="seconds" value="${f.seconds || 3}"></label>` : ""}
     <label>Layouts<select class="tm-select" data-f="layouts">${options([["auto", "Mixed: one, two, grids"], ["one", "One photo at a time"]], f.layouts || "auto")}</select></label>
     <div><span class="ui-section-label">Music</span><div data-music></div></div>
     <fieldset class="tm-walk-form tm-walk-set"><legend class="ui-section-label">Show</legend>${SHOWS.map(([k, l]) => `<label class="tm-walk-check"><input type="checkbox" class="ui-check" data-show="${k}"${f.show?.[k] ? " checked" : ""}> ${esc(l)}</label>`).join("")}</fieldset>
@@ -79,7 +81,7 @@ function render() {
     <div class="tm-walk-actions"><button class="ui-button ui-button--primary" data-act="save">Save</button><button class="ui-button tm-pill" data-act="try">Try it</button>${f.saved ? '<button class="ui-button ui-button--destructive" data-act="remove">Delete</button>' : ""}<button class="ui-button ui-button--text" data-act="list">Back</button></div>
     <p class="ui-footnote ui-secondary" aria-live="polite">${esc(w.msg)}</p>
   </div>`;
-  TM.music.picker(panel().querySelector("[data-music]"), f.music, (m) => { f.music = m; });
+  TM.music.picker(panel().querySelector("[data-music]"), f.music, (m) => { f.music = m; }, { auto: true });
 }
 const describe = (x) => [x.photos === "hero" ? "Best photo a stop" : x.photos === "all" ? "Every photo" : `Top ${x.top || 5} a stop`, x.place === "full" ? "full screen" : `photos ${x.place === "top" ? "on top" : "on the right"}`, x.music ? "music" : x.pace === "click" ? "click through" : ""].filter(Boolean).join(" · ");
 
@@ -116,9 +118,10 @@ function change(e) {
   const k = el.dataset.f;
   if (!k) return;
   if (k === "kind") { const keep = { id: f.id, name: f.name, music: f.music, saved: f.saved, default: f.default }; w.form = { ...S().walkthrough(el.value), ...keep }; return render(); }
-  f[k] = el.type === "checkbox" ? el.checked : el.type === "range" || el.type === "number" ? +el.value : el.value;
+  f[k] = el.type === "checkbox" ? el.checked : el.type === "range" || el.type === "number" || k === "length" ? +el.value : el.value;
+  if (k === "length" && !f.length) delete f.length;
   if (k === "people") f.people = el.value ? [el.value] : [];
-  if (["photos", "pace", "top"].includes(k)) render();
+  if (["photos", "pace", "top", "length"].includes(k)) render();
 }
 const slug = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "walkthrough";
 function clean(f) {
@@ -163,35 +166,52 @@ async function play(t, x, signals = null) {
   const born = signals && x.show?.ages ? S().birthdays(signals) : {};
   const items = [];
   const stops = t.stops.map((s, i) => [s, i]).filter(([s]) => !x.stops || x.stops.includes(s.id));
-  for (const [s, i] of stops) {
-    const list = S().walkPhotos(x, t, s, TM.stopPhotos(s), signals);
+  // Music: the one chosen, or with "auto" one that suits the kind (the built-in library's, else one of yours).
+  const music = x.music === "auto" ? S().trackFor(await TM.music.list(), x.mood || S().WALK_KINDS[x.kind]?.mood) : x.music || null;
+  const beats = music && x.pace === "beat" ? await TM.music.beats(music, { trip: t.id }).catch(() => null) : null;
+  // How long: each stop keeps its share of photos, or they stay up longer (scripts/shows.mjs fitWalk).
+  let lists = stops.map(([s]) => S().walkPhotos(x, t, s, TM.stopPhotos(s), signals));
+  const bar = beats?.tempo ? 240 / beats.tempo : 0;
+  const slot = bar ? (bar < 1.6 ? 2 : bar > 3.2 ? 1 : 1.5) * bar : x.pace === "seconds" ? x.seconds || 3 : 3.5;
+  const songEnd = beats ? beats.end || beats.duration : 0;
+  // A song shorter than the walkthrough: it loops, and the photos keep time by the clock instead of the beat.
+  const loop = !!(x.length && songEnd && songEnd < x.length - 5);
+  const fit = S().fitWalk(lists, { length: x.length, slot, stopCost: x.show?.writing ? 5.5 : 3 });
+  lists = fit.lists;
+  let turn = 0;
+  for (const [n, [s, i]] of stops.entries()) {
+    const list = lists[n];
     if (!list.length && x.photos !== "hero") continue;
-    items.push({ map: i });
+    // Beside the map, stops take turns: photos on the right, then the left.
+    const side = turn++ % 2 ? "left" : "right";
+    items.push({ map: i, side });
     if (x.show?.writing) {
       const text = (typeof sectionsOf === "function" ? sectionsOf(t) : []).map((sec) => { const v = typeof sectionText === "function" ? sectionText(s, sec) : ""; return Array.isArray(v) ? v.map((y) => (typeof y === "string" ? y : y.text)).join(" ") : v; }).find((v) => v && v.trim()) || "";
-      items.push({ card: { title: s.name, ...(text ? { sub: text.length > 120 ? text.slice(0, 117).trim() + "…" : text } : {}) } });
+      items.push({ side, card: { title: s.name, ...(text ? { sub: text.length > 120 ? text.slice(0, 117).trim() + "…" : text } : {}) } });
     }
     for (const p of list) {
       const place = [...(s.places || []), ...(s.arrive?.waypoints || [])].find((q) => q.id === p.at);
       const ages = x.show?.ages ? (x.people || Object.keys(born)).map((n) => (born[n] ? S().ageText(n, S().ageOn(born[n], p.taken)) : "")).filter(Boolean).slice(0, 2).join(", ") : "";
       const label = [x.show?.captions && p.caption, x.show?.places && (place?.name || s.name), x.show?.dates && when(p), ages].filter(Boolean).join(" · ");
-      items.push({ src: p.src, thumb: p.thumb, w: p.w, h: p.h, taken: p.taken, stop: s.id, label, hero: p.src === s.hero });
+      items.push({ src: p.src, thumb: p.thumb, w: p.w, h: p.h, taken: p.taken, stop: s.id, label, hero: p.src === s.hero, side });
     }
   }
   if (!items.length) return;
   close();
-  const beats = x.music && x.pace === "beat" ? await TM.music.beats(x.music, { trip: t.id }).catch(() => null) : null;
   document.documentElement.classList.add("tm-walking");
   let at = TM.current().idx;
+  const from = at;
   player = window.ShowPlayer.play({
-    title: x.name, items, music: x.music ? { src: TM.music.url(x.music, { trip: t.id }), beats } : null,
-    pace: x.pace === "beat" && !beats ? "seconds" : x.pace, seconds: x.seconds || 3, place: x.place || "right", layouts: x.layouts || "auto",
+    title: x.name, items, music: music ? { src: TM.music.url(music, { trip: t.id }), beats: loop ? null : beats } : null, loop,
+    pace: x.pace === "beat" && (!beats || loop) ? "seconds" : x.pace, seconds: loop || (x.pace === "beat" && !beats) ? slot : x.seconds || 3, stretch: fit.stretch, place: x.place || "right", layouts: x.layouts || "auto",
     onMap: (i) => {
       const draw = x.journey === "draw" && i === at + 1;
       at = i;
       return TM.go(i, !draw);
     },
-    onClose: () => { player = null; document.documentElement.classList.remove("tm-walking"); },
+    // Photos float in and away; at the end it closes and the map goes back to where you were.
+    transition: "float", endCard: false,
+    onClose: () => { player = null; document.documentElement.classList.remove("tm-walking"); if (TM.current().trip === t) TM.go(from, true); },
   });
 }
 

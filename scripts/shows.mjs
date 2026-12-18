@@ -192,8 +192,8 @@ export const RECIPE = `How to make a slideshow on Hawalius:
 6. save_slideshow (visibility "me" first), give the person its link, and ask before sharing it more widely. Layouts (one photo, two, three, a grid of four, a mosaic) and transitions are chosen automatically to the music's beats; only set them when asked.`;
 
 // ---------- Layouts and transitions ----------
-export const LAYOUTS = ["one", "two", "three", "four", "mosaic", "card", "map"];
-export const TRANSITIONS = ["cut", "fade", "push", "zoom", "build", "match", "fly"];
+export const LAYOUTS = ["one", "two", "stack", "three", "four", "mosaic", "card", "map"];
+export const TRANSITIONS = ["cut", "fade", "float", "push", "zoom", "build", "match", "fly"];
 export const PACES = ["beat", "seconds", "click"];
 
 // Turns photos (and cards) into slides. items: [{ photo: { src, w, h, taken, ... }, group?, card?, layout?,
@@ -215,11 +215,11 @@ export function layoutSlides(items, o = {}) {
   while (i < items.length) {
     const it = items[i];
     if (it.card) { out.push({ layout: "card", photos: [], card: it.card }); i++; continue; }
-    if (it.map != null) { out.push({ layout: "map", photos: [], map: it.map }); i++; continue; }
+    if (it.map != null) { out.push({ layout: "map", photos: [], map: it.map, ...(it.side ? { side: it.side } : {}) }); i++; continue; }
     if (it.layout || o.layouts === "one") {
       const n = { one: 1, two: 2, three: 3, four: 4, mosaic: 6 }[it.layout || "one"] || 1;
       const ph = items.slice(i, i + n).filter((x) => x.photo);
-      out.push({ layout: it.layout || "one", photos: ph.map((x) => x.photo), ...(it.transition ? { transition: it.transition } : {}) });
+      out.push({ layout: it.layout || "one", photos: ph.map((x) => x.photo), ...(it.transition ? { transition: it.transition } : {}), ...(it.side ? { side: it.side } : {}) });
       i += Math.max(1, ph.length);
       continue;
     }
@@ -234,7 +234,9 @@ export function layoutSlides(items, o = {}) {
       else if (run.length === 3 && !twice("three")) { layout = "three"; take = 3; }
       else if (shape(it.photo) === "portrait" && items[i + 1]?.photo && !items[i + 1].layout && shape(items[i + 1].photo) === "portrait" && !twice("two")) { layout = "two"; take = 2; }
     }
-    out.push({ layout, photos: items.slice(i, i + take).map((x) => x.photo), ...(it.transition ? { transition: it.transition } : {}) });
+    // Beside the map (o.column): two landscapes from the same place stack, one above the other, for a change.
+    if (layout === "one" && o.column && !it.hero && shape(it.photo) === "landscape" && items[i + 1]?.photo && !items[i + 1].layout && shape(items[i + 1].photo) === "landscape" && it.group != null && it.group === items[i + 1].group && last(1)[0] !== "stack") { layout = "stack"; take = 2; }
+    out.push({ layout, photos: items.slice(i, i + take).map((x) => x.photo), ...(it.transition ? { transition: it.transition } : {}), ...(it.side ? { side: it.side } : {}) });
     i += take;
   }
   return out;
@@ -272,7 +274,7 @@ export function chooseTransitions(slides, loudness = () => 0.5, o = {}) {
 // is how many slides the song holds at a comfortable pace.
 export function timeSlides(slides, music, o = {}) {
   if (!music?.downbeats?.length) {
-    const per = Math.max(1.5, Math.min(20, o.seconds || 4));
+    const per = Math.max(1.5, Math.min(30, (o.seconds || 4) * (o.stretch || 1)));
     let at = 0;
     const out = slides.map((s) => { const dur = s.layout === "map" ? Math.max(3, per) : s.layout === "card" ? Math.min(per, 2.5) : ["four", "mosaic"].includes(s.layout) ? per * 1.4 : per; const x = { ...s, at, dur }; at += dur; return x; });
     return { slides: out, fits: null, length: at };
@@ -287,7 +289,7 @@ export function timeSlides(slides, music, o = {}) {
     const loud = loudAt(music, t);
     if (loud > 0.8 && n > 1 && s.layout !== "card") n -= 1;
     if (loud < 0.35) n += 1;
-    return n;
+    return s.layout === "map" || s.layout === "card" ? n : Math.max(1, Math.round(n * (o.stretch || 1)));
   };
   const phrases = new Set((music.phrases || []).map((t) => db.findIndex((x) => Math.abs(x - t) < 0.05)).filter((k) => k >= 0));
   const endAt = music.end || music.duration;
@@ -354,18 +356,21 @@ export const tripsOfShow = (x) => [...new Set((x?.items || []).filter((it) => it
 // ---------- Walkthroughs ----------
 // Saved ways to play a trip on its map (trip.walkthroughs, in the trip file). Each: { id, name, kind, photos: "hero" |
 // "top" | "all", top (1 to 10), stops: [stop ids] (all when missing), sideTrips, place: "right" | "top" | "full",
-// journey: "draw" | "fly" | "cut", pace: "click" | "beat" | "seconds", seconds, music: { owner, id } | null,
-// show: { captions, places, dates, ages, writing }, people: [names], layouts: "auto" | "one", default }.
+// journey: "draw" | "fly" | "cut", pace: "click" | "beat" | "seconds", seconds, music: { owner, id } | "auto" | null
+// ("auto": a track that suits the kind's mood, chosen when it plays; null: none), length: seconds it should last (none:
+// as long as its photos take), show: { captions, places, dates, ages, writing }, people: [names], layouts: "auto" |
+// "one", default }.
 export const WALK_KINDS = {
-  highlights: { name: "Highlights", photos: "hero", top: 1, place: "right", journey: "draw", pace: "beat", layouts: "one", show: { captions: true, places: true, dates: true, writing: false } },
-  top: { name: "Top photos", photos: "top", top: 5, place: "right", journey: "draw", pace: "beat", layouts: "auto", show: { captions: true, places: true, dates: false, writing: false } },
-  everything: { name: "Everything", photos: "all", top: 10, place: "right", journey: "fly", pace: "seconds", seconds: 3, layouts: "one", show: { captions: true, places: true, dates: true, writing: false } },
-  story: { name: "Story", photos: "top", top: 3, place: "right", journey: "draw", pace: "click", layouts: "auto", show: { captions: true, places: true, dates: true, writing: true } },
-  people: { name: "People", photos: "top", top: 4, place: "right", journey: "draw", pace: "beat", layouts: "auto", people: [], show: { captions: true, places: true, dates: false, ages: true, writing: false } },
+  highlights: { name: "Highlights", photos: "top", top: 4, place: "right", journey: "draw", pace: "beat", layouts: "auto", mood: "upbeat", show: { captions: true, places: true, dates: true, writing: false } },
+  hero: { name: "One photo a stop", photos: "hero", top: 1, place: "right", journey: "draw", pace: "beat", layouts: "one", mood: "calm", show: { captions: true, places: true, dates: true, writing: false } },
+  top: { name: "Top photos", photos: "top", top: 5, mood: "uplifting", place: "right", journey: "draw", pace: "beat", layouts: "auto", show: { captions: true, places: true, dates: false, writing: false } },
+  everything: { name: "Everything", photos: "all", top: 10, mood: "calm", place: "right", journey: "fly", pace: "seconds", seconds: 3, layouts: "one", show: { captions: true, places: true, dates: true, writing: false } },
+  story: { name: "Story", photos: "top", top: 3, mood: "nostalgic", place: "right", journey: "draw", pace: "click", layouts: "auto", show: { captions: true, places: true, dates: true, writing: true } },
+  people: { name: "People", photos: "top", top: 4, mood: "playful", place: "right", journey: "draw", pace: "beat", layouts: "auto", people: [], show: { captions: true, places: true, dates: false, ages: true, writing: false } },
 };
 export function walkthrough(kind = "highlights", over = {}) {
   const base = WALK_KINDS[kind] || WALK_KINDS.highlights;
-  return { id: over.id || kind, kind, ...structuredClone(base), music: null, sideTrips: false, ...over, show: { ...base.show, ...(over.show || {}) } };
+  return { id: over.id || kind, kind, ...structuredClone(base), music: "auto", sideTrips: false, ...over, show: { ...base.show, ...(over.show || {}) } };
 }
 export function checkWalkthroughs(list, trip) {
   const bad = [];
@@ -386,7 +391,9 @@ export function checkWalkthroughs(list, trip) {
     if (!["draw", "fly", "cut"].includes(w.journey)) bad.push(`${at}.journey must be draw, fly or cut`);
     if (!PACES.includes(w.pace)) bad.push(`${at}.pace must be beat, seconds or click`);
     if (w.seconds !== undefined && !(Number.isFinite(w.seconds) && w.seconds >= 1.5 && w.seconds <= 20)) bad.push(`${at}.seconds must be from 1.5 to 20`);
-    if (w.music != null && !(/^[a-z0-9_-]{1,80}$/i.test(w.music.owner || "") && /^[a-z0-9-]{1,120}$/.test(w.music.id || ""))) bad.push(`${at}.music must be { owner, id }`);
+    if (w.length !== undefined && w.length !== null && !(Number.isFinite(w.length) && w.length >= 30 && w.length <= 3600)) bad.push(`${at}.length must be seconds, from 30 to 3600`);
+    if (w.mood !== undefined && !TEXT(w.mood, 30)) bad.push(`${at}.mood must be a word`);
+    if (w.music != null && w.music !== "auto" && !(/^[a-z0-9_-]{1,80}$/i.test(w.music.owner || "") && /^[a-z0-9-]{1,120}$/.test(w.music.id || ""))) bad.push(`${at}.music must be { owner, id }, "auto" or null`);
     if (w.layouts !== undefined && !["auto", "one"].includes(w.layouts)) bad.push(`${at}.layouts must be auto or one`);
     if (w.people !== undefined && (!Array.isArray(w.people) || w.people.some((p) => !TEXT(p, 60)))) bad.push(`${at}.people must list names`);
     if (w.show !== undefined && (typeof w.show !== "object" || Object.values(w.show).some((v) => typeof v !== "boolean"))) bad.push(`${at}.show must be on/off switches`);
@@ -409,10 +416,41 @@ export function walkPhotos(w, t, s, photos, signals) {
   const ranked = list.slice().sort((a, b) => (heroes.includes(b.src) - heroes.includes(a.src)) || rankOf(b) - rankOf(a) || String(a.src).localeCompare(String(b.src)));
   const n = w.photos === "hero" ? 1 : Math.max(1, Math.min(10, w.top || 5));
   const out = [];
+  const copy = (p) => hasFingerprint(p) && out.some((q) => hasFingerprint(q) && similarity(p, q) >= 0.85);
+  // The best of each place in the stop first, so a few photos cover the stop rather than one spot, then the rest by score.
+  if (n > 1) {
+    const seen = new Set();
+    for (const p of ranked) {
+      if (out.length >= n) break;
+      const at = p.at || "";
+      if (seen.has(at) || copy(p)) continue;
+      seen.add(at);
+      out.push(p);
+    }
+  }
   for (const p of ranked) {
     if (out.length >= n) break;
-    if (hasFingerprint(p) && out.some((q) => hasFingerprint(q) && similarity(p, q) >= 0.85)) continue;
+    if (out.includes(p) || copy(p)) continue;
     out.push(p);
   }
   return out.sort(byTime);
+}
+
+// Fitting a walkthrough to a length: lists is each stop's photos (best first or in time order), slot the seconds one
+// photo takes, stopCost the seconds each stop's map moment (and card) takes. Too many photos: each stop keeps its share
+// (at least one), evenly spread through its list. Too few: stretch says how much longer each photo should stay.
+export function fitWalk(lists, { length, slot = 3, stopCost = 3 } = {}) {
+  const total = lists.reduce((n, l) => n + l.length, 0);
+  if (!length || !total) return { lists, stretch: 1 };
+  const room = Math.max(lists.length, (length - lists.length * stopCost) / slot);
+  if (total <= room) return { lists, stretch: Math.max(1, Math.min(4, room / total)) };
+  const share = room / total;
+  const pick = (l, k) => (k >= l.length ? l : Array.from({ length: k }, (_, j) => l[Math.floor(((j + 0.5) * l.length) / k)]));
+  return { lists: lists.map((l) => (l.length ? pick(l, Math.max(1, Math.round(l.length * share))) : l)), stretch: 1 };
+}
+// A track for a mood: the library's that suits it, else any of yours, else the library's first.
+export function trackFor(tracks, mood) {
+  const lib = (tracks || []).filter((t) => t.owner === "library"), own = (tracks || []).filter((t) => t.owner !== "library");
+  const t = lib.find((x) => (x.moods || []).includes(mood)) || own.find((x) => (x.moods || []).includes(mood)) || own[0] || lib[0];
+  return t ? { owner: t.owner, id: t.id } : null;
 }
