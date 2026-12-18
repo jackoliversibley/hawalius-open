@@ -1,0 +1,46 @@
+// Screenshots and screen recordings never go in a trip: the New trip guide and npm run photos leave them out by
+// these rules. Plain ES module with no dependencies, so the browser, Node and the Worker share it.
+
+// File names phones and computers give screenshots, in the languages we are likely to meet.
+const NAME = /screen ?shot|screen ?recording|bildschirmfoto|capture d.?(?:é|e)cran|schermafbeelding|captura de pantalla|istantanea|スクリーンショット|스크린샷|截屏|屏幕截图/i;
+
+const text = (v) => (typeof v === "string" ? v : v instanceof Uint8Array || Array.isArray(v) ? String.fromCharCode(...v).replace(/\0/g, "") : "");
+
+// Why a file being imported is a screenshot, or "" when it isn't. `meta` is what exifr read from it (Make, Model,
+// UserComment, Software, latitude), or null when it had nothing.
+//   name  the file is called something like "Screenshot 2024-08-23 at 14.08.14.png"
+//   tag   iPhones write "Screenshot" into a screenshot's Exif UserComment, whatever the file is called
+//   png   a PNG with no camera: cameras and phones save photos as JPEG or HEIC, screens as PNG
+export function screenshotReason({ name = "", type = "", meta = null } = {}) {
+  if (NAME.test(name)) return "name";
+  if (/screenshot/i.test(text(meta?.UserComment))) return "tag";
+  const png = /png/i.test(type) || /\.png$/i.test(name);
+  if (png && !meta?.Make && !meta?.Model) return "png";
+  return "";
+}
+export const isScreenshot = (file) => !!screenshotReason(file);
+
+// Shapes of phone screens, short side over long side: 19.5 by 9 (iPhone X and later), 20 by 9 and 19 by 9 (most
+// Android phones). No camera takes a photo this shape, and a panorama is much longer.
+const SCREENS = [9 / 19.5, 9 / 20, 9 / 19, 1080 / 2400, 1179 / 2556, 1290 / 2796, 828 / 1792];
+
+// For a photo already in a trip, whose file no longer has its Exif: a screenshot if it is the shape of a phone
+// screen and has no location (a screenshot never has one). Not proof, so show these to a person to check before
+// anything happens to them.
+export function looksLikeScreenshot(p) {
+  if (!p || !(p.w > 0) || !(p.h > 0) || Number.isFinite(p.lat)) return false;
+  if (NAME.test(p.file || "") || /\.png$/i.test(p.file || "")) return true;
+  const r = Math.min(p.w, p.h) / Math.max(p.w, p.h);
+  return SCREENS.some((s) => Math.abs(r - s) < 0.004);
+}
+
+// Takes a photo's src out of everything in the trip that points at it.
+export function unlink(trip, src) {
+  if (trip.hero === src) delete trip.hero;
+  for (const s of trip.stops || []) {
+    if (s.hero === src) delete s.hero;
+    for (const p of s.places || []) if (p.hero === src) delete p.hero;
+    for (const w of s.arrive?.waypoints || []) if (w.hero === src) delete w.hero;
+    if (s.photoOrder) { s.photoOrder = s.photoOrder.filter((x) => x !== src); if (!s.photoOrder.length) delete s.photoOrder; }
+  }
+}

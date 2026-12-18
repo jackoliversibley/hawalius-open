@@ -35,6 +35,8 @@ async function read(files) {
   for (const f of list) {
     let m = null;
     try { m = await exifr.parse(f, { tiff: true, exif: true, gps: true }); } catch {}
+    // Screenshots never go in a trip (scripts/screenshots.mjs).
+    if (Screenshots.isScreenshot({ name: f.name, type: f.type, meta: m })) { g.screenshots = (g.screenshots || 0) + 1; ++n; continue; }
     let taken = m?.DateTimeOriginal || m?.CreateDate || null;
     // Some cameras write the date without seconds, which exifr leaves as text.
     if (typeof taken === "string") { const x = taken.match(/(\d{4})\D(\d\d)\D(\d\d)\D(\d\d)\D(\d\d)/); taken = x ? new Date(+x[1], x[2] - 1, +x[3], +x[4], +x[5]) : null; }
@@ -404,7 +406,7 @@ function render() {
         <div class="ui-menu tm-results" id="g-start-results" hidden></div>
       </div>
       ${busy}
-      ${g.photos.length && !g.busy ? `<section class="ui-section"><h3 class="ui-section-label">${g.photos.length} photos</h3><div class="ui-group"><p class="tm-note">${located} with a location${t.length ? ` · ${day(t[0])} to ${day(t[t.length - 1])}` : ""}${g.photos.length - located ? `. ${g.photos.length - located} without one are placed by time where they can be.` : ""}</p></div></section>
+      ${g.photos.length && !g.busy ? `<section class="ui-section"><h3 class="ui-section-label">${g.photos.length} photos</h3><div class="ui-group"><p class="tm-note">${located} with a location${t.length ? ` · ${day(t[0])} to ${day(t[t.length - 1])}` : ""}${g.photos.length - located ? `. ${g.photos.length - located} without one are placed by time where they can be.` : ""}${g.screenshots ? `. ${g.screenshots} ${g.screenshots === 1 ? "screenshot was" : "screenshots were"} left out.` : ""}</p></div></section>
         <section class="ui-section"><h3 class="ui-section-label">Camera clocks</h3><ul class="ui-group">${Object.entries(g.cameras).map(([m, c]) => {
           const first = g.photos.filter((p) => p.model === m && p.raw).map((p) => p.raw).sort((a, b) => a - b)[0];
           return `<li class="ui-row"><span class="ui-row-main"><span class="ui-row-title">${esc(m)}</span><span class="ui-row-meta">${first ? "First photo taken on" : "No dates"}</span></span>${first ? `<input type="date" class="tm-date" data-camera="${esc(m)}" value="${iso(new Date(first.getTime() + c.shift)).slice(0, 10)}" aria-label="Date of the first photo from ${esc(m)}">` : ""}</li>`;
