@@ -22,7 +22,7 @@ const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 
 // Plans the slides: layouts, transitions and times.
 function plan(o) {
-  const items = o.items.map((it) => (it.card ? { card: it.card, side: it.side } : it.map != null ? { map: it.map, side: it.side } : { photo: it, group: it.group ?? it.stop ?? it.trip, hero: it.hero, layout: it.layout, transition: it.transition, side: it.side }));
+  const items = o.items.map((it) => (it.card ? { card: it.card, side: it.side } : it.map != null ? { map: it.map, side: it.side, along: it.along, corner: it.corner } : { photo: it, group: it.group ?? it.stop ?? it.trip, hero: it.hero, layout: it.layout, transition: it.transition, side: it.side }));
   let slides = S().layoutSlides(items, { layouts: o.layouts === "one" ? "one" : "auto", column: o.place === "right" });
   const beats = o.pace === "beat" ? o.music?.beats : null;
   const draft = S().timeSlides(slides, beats, { seconds: o.seconds, stretch: o.stretch });
@@ -40,6 +40,35 @@ function slideHTML(s, o) {
   return `<div class="tm-slide-grid">${s.photos.map(fig).join("")}</div>${label && o.labels !== false ? `<p class="tm-slide-label ui-footnote">${esc(label)}</p>` : ""}`;
 }
 
+// Several songs as one: an Audio-like object (currentTime, paused, play, pause, volume, muted, loop) that plays them
+// one after another, its time counted from the start of the first.
+function playlist(srcs, starts = []) {
+  const els = srcs.map((src) => Object.assign(new Audio(src), { preload: "auto" }));
+  let i = 0, vol = 1, muted = false;
+  const off = (k) => starts[k] ?? els.slice(0, k).reduce((n, a) => n + (a.duration || 0), 0);
+  const me = {
+    loop: false,
+    get paused() { return els[i].paused; },
+    get currentTime() { return off(i) + els[i].currentTime; },
+    set currentTime(t) {
+      let k = els.length - 1;
+      while (k > 0 && off(k) > t) k--;
+      if (k !== i) { els[i].pause(); i = k; }
+      try { els[i].currentTime = Math.max(0, t - off(i)); } catch {}
+    },
+    play() { return els[i].play(); },
+    pause() { els[i].pause(); },
+    get volume() { return vol; }, set volume(v) { vol = v; els.forEach((a) => (a.volume = v)); },
+    get muted() { return muted; }, set muted(v) { muted = v; els.forEach((a) => (a.muted = v)); },
+  };
+  els.forEach((a, k) => a.addEventListener("ended", () => {
+    if (k !== i) return;
+    if (k + 1 < els.length) { i = k + 1; els[i].currentTime = 0; els[i].play().catch(() => {}); }
+    else if (me.loop) { i = 0; els[0].currentTime = 0; els[0].play().catch(() => {}); }
+  }));
+  return me;
+}
+
 function play(o) {
   const root = document.createElement("div");
   root.className = `tm-show tm-show-${o.place || "full"}`;
@@ -47,7 +76,7 @@ function play(o) {
   root.setAttribute("aria-label", o.title || "Slideshow");
   root.innerHTML = `<div class="tm-show-stage" aria-live="off"></div>
     <div class="tm-show-bar" role="toolbar" aria-label="Show controls">
-      <button class="ui-button ui-button--icon" data-k="close" aria-label="Close (Esc)" title="Close  Esc">${icon("close")}</button>
+      <button class="ui-button ui-button--icon" data-k="close" aria-label="${o.endCard === false ? "Stop" : "Close"} (Esc)" title="${o.endCard === false ? "Stop" : "Close"}  Esc">${icon("close")}</button>
       <button class="ui-button ui-button--icon" data-k="back" aria-label="Back (←)" title="Back  ←">${icon("back")}</button>
       <button class="ui-button ui-button--icon" data-k="play" aria-label="Pause (Space)" title="Play or pause  Space">${icon("pause")}</button>
       <button class="ui-button ui-button--icon" data-k="next" aria-label="Next (→)" title="Next  →">${icon("next")}</button>
@@ -58,12 +87,15 @@ function play(o) {
   (o.host || document.body).append(root);
   const stage = root.querySelector(".tm-show-stage");
   let { slides } = plan(o);
-  const audio = o.music?.src ? Object.assign(new Audio(o.music.src), { preload: "auto" }) : null;
-  let shown = -1, paused = false, raf = 0, startAt = performance.now(), pausedAt = 0, closed = false, mapWait = null;
+  const srcs = o.music?.srcs?.length ? o.music.srcs : o.music?.src ? [o.music.src] : [];
+  const audio = srcs.length > 1 ? playlist(srcs, o.music.starts) : srcs.length ? Object.assign(new Audio(srcs[0]), { preload: "auto" }) : null;
+  let shown = -1, paused = false, raf = 0, startAt = performance.now(), pausedAt = 0, closed = false, mapWait = null, mapDone = true, holding = false;
   const clickPace = o.pace === "click";
   // Clicking through yourself: the music is a soundtrack that loops on.
   if (audio && (clickPace || o.loop)) audio.loop = true;
-  const now = () => (audio && !audio.paused ? audio.currentTime : (paused ? pausedAt : (performance.now() - startAt) / 1000));
+  // The show's clock: the music's own time while it plays (unless it loops), else the wall clock, kept in step.
+  const now = () => (audio && !audio.paused && !audio.loop ? audio.currentTime : (paused ? pausedAt : (performance.now() - startAt) / 1000));
+  const bar = o.music?.beats?.tempo && o.pace === "beat" ? 240 / o.music.beats.tempo : 0;
   const count = () => { const n = slides.filter((s) => s.layout !== "map" && s.layout !== "card").length; const at = slides.slice(0, shown + 1).filter((s) => s.layout !== "map" && s.layout !== "card").length; root.querySelector(".tm-show-count").textContent = n ? `${at} of ${n}` : ""; };
 
   function show(k, instant) {
@@ -79,15 +111,59 @@ function play(o) {
     el.style.setProperty("--beat", `${Math.min(0.6, beat)}s`);
     el.innerHTML = slideHTML(s, o);
     stage.append(el);
-    requestAnimationFrame(() => { el.classList.add("on"); if (prev) { prev.classList.remove("on"); prev.classList.add(`off`, `tm-t-${t}`); setTimeout(() => prev.remove(), (TRANS[t] || 0.1) * 1000 + 400); } });
+    // Anything still on its way out goes now, so photos never pile up as ghosts.
+    stage.querySelectorAll(".tm-slide.off").forEach((x) => x.remove());
+    // Floating: the last photos float away first, then these float in (they never cross over).
+    const wait = t === "float" && prev && prev.querySelector(".tm-slide-ph") ? TRANS.float * 550 : 0;
+    requestAnimationFrame(() => {
+      if (prev) { prev.classList.remove("on"); prev.classList.add("off", `tm-t-${t}`); setTimeout(() => prev.remove(), (TRANS[t] || 0.1) * 1000 + 300); }
+      setTimeout(() => el.classList.add("on"), wait);
+    });
     root.classList.toggle("tm-show-mapping", s.layout === "map");
     // Beside the map, the photos can move from one side to the other (a walkthrough's stops take turns).
-    if (s.side && o.place === "right") { root.classList.toggle("tm-show-left", s.side === "left"); root.classList.toggle("tm-show-right", s.side !== "left"); }
+    // Only when photos come in, never on a map moment, so the last photos don't jump sides as they float away.
+    if (s.side && o.place === "right" && s.layout !== "map") { root.classList.toggle("tm-show-left", s.side === "left"); root.classList.toggle("tm-show-right", s.side !== "left"); }
     shown = k;
     count();
     // Warm the next few photos.
     for (const n of slides.slice(k + 1, k + 4)) for (const p of n.photos || []) { const i = new Image(); i.decoding = "async"; i.src = p.src; }
-    if (s.layout === "map" && o.onMap) { mapWait = Promise.resolve(o.onMap(s.map, s.dur || 3)).catch(() => {}); }
+    // A map moment (a walkthrough's journey to the next stop) holds the show until the map has arrived and settled,
+    // so photos never cover the route, the vehicle or the stop.
+    mapDone = true;
+    along(s, k);
+    o.onPhotos?.((s.photos || []).map((p) => p.src), { move: true });
+    if (s.layout === "map" && o.onMap) {
+      mapDone = false;
+      setTimeout(() => { if (shown === k) mapDone = true; }, 12000);
+      mapWait = Promise.resolve(o.onMap(s.map, s.dur || 3, s)).catch(() => {}).then(() => new Promise((r) => setTimeout(r, o.mapSettle ?? 0))).then(() => { if (shown === k) mapDone = true; });
+    }
+  }
+
+  // Photos taken on the way (a walkthrough's journey): small, one after another, in the corner the route leaves free.
+  let alongEl = null, alongT = 0;
+  function along(s, k) {
+    clearInterval(alongT);
+    if (alongEl) { const x = alongEl; x.classList.remove("on"); setTimeout(() => x.remove(), 600); alongEl = null; }
+    if (s.layout !== "map" || !s.along?.length || reduced()) return;
+    alongEl = document.createElement("div");
+    alongEl.className = `tm-show-along tm-along-${s.corner || "tl"}`;
+    root.append(alongEl);
+    let n = 0;
+    const next = () => {
+      if (shown !== k || !alongEl) return clearInterval(alongT);
+      const p = s.along[n++ % s.along.length];
+      const f = document.createElement("figure");
+      f.className = "tm-along-ph";
+      f.innerHTML = `<img src="${esc(p.thumb || p.src)}" alt="" decoding="async">${p.label ? `<figcaption class="ui-footnote">${esc(p.label)}</figcaption>` : ""}`;
+      alongEl.querySelectorAll(".tm-along-ph").forEach((x) => { x.classList.remove("on"); setTimeout(() => x.remove(), 600); });
+      alongEl.append(f);
+      o.onPhotos?.([p.src]);
+      requestAnimationFrame(() => requestAnimationFrame(() => f.classList.add("on")));
+      if (n >= s.along.length) clearInterval(alongT);
+    };
+    requestAnimationFrame(() => alongEl?.classList.add("on"));
+    setTimeout(next, 700);
+    alongT = setInterval(next, Math.max(1600, ((s.dur || 3) * 1000) / s.along.length));
   }
 
   function tick() {
@@ -95,20 +171,33 @@ function play(o) {
     raf = requestAnimationFrame(tick);
     if (paused || clickPace) return;
     const t = now();
+    if (audio && !audio.paused && !audio.loop) startAt = performance.now() - t * 1000;
+    const nx = slides[shown + 1];
+    if (!mapDone && nx && t >= nx.at - 0.3) { holding = true; return; }
+    if (holding && mapDone && nx) {
+      // Everything after waits as long as the map took, in whole bars when it's to the beat.
+      holding = false;
+      let delta = Math.max(0, t - nx.at + 0.15);
+      if (bar) delta = Math.ceil(delta / bar) * bar;
+      for (let j = shown + 1; j < slides.length; j++) slides[j] = { ...slides[j], at: slides[j].at + delta };
+    }
     let k = shown;
     while (k + 1 < slides.length && t >= slides[k + 1].at - (TRANS[slides[k + 1].transition] || 0) * 0.5) k++;
     if (k !== shown) show(k);
     const last = slides.at(-1);
-    if (last && t >= last.at + last.dur + 0.3 && !audio?.loop) end();
+    if (last && t >= last.at + last.dur + 0.3 && (!audio?.loop || o.endCard === false)) end();
   }
   function end() {
     if (closed || root.classList.contains("tm-show-ended")) return;
     root.classList.add("tm-show-ended");
-    // No end card (a walkthrough): the last photo floats away, the music fades, and you're back where you were.
+    // No end card (a walkthrough, Jack 18 Dec): the last photos float away, the music fades out over a few seconds,
+    // the map pulls back to the whole journey, and then you're back where you were.
     if (o.endCard === false) {
       stage.querySelectorAll(".tm-slide.on").forEach((x) => { x.classList.remove("on"); x.classList.add("off"); });
-      if (audio) { const fade = setInterval(() => { audio.volume = Math.max(0, audio.volume - 0.1); if (audio.volume <= 0.01) clearInterval(fade); }, 80); }
-      setTimeout(close, 1100);
+      clearInterval(alongT); alongEl?.remove(); o.onPhotos?.([]);
+      if (audio) { audio.loop = false; const fade = setInterval(() => { audio.volume = Math.max(0, audio.volume - 0.04); if (audio.volume <= 0.01) { clearInterval(fade); audio.pause(); } }, 100); }
+      o.onEnding?.();
+      setTimeout(close, reduced() ? 600 : 3200);
       return;
     }
     if (audio) { const fade = setInterval(() => { audio.volume = Math.max(0, audio.volume - 0.08); if (audio.volume <= 0.01) { clearInterval(fade); audio.pause(); } }, 80); }
@@ -121,6 +210,7 @@ function play(o) {
   }
   function seek(k) {
     k = Math.max(0, Math.min(slides.length - 1, k));
+    holding = false;
     root.classList.remove("tm-show-ended");
     stage.querySelectorAll(".tm-slide").forEach((x) => { if (!x.classList.contains("on")) x.remove(); });
     const t = slides[k].at;
@@ -130,6 +220,7 @@ function play(o) {
   }
   function setPaused(v) {
     paused = v;
+    o.onPause?.(v);
     if (v) { pausedAt = now(); audio?.pause(); }
     else { startAt = performance.now() - pausedAt * 1000; audio?.play().catch(() => {}); }
     const b = root.querySelector('[data-k="play"]');
@@ -141,6 +232,8 @@ function play(o) {
     closed = true;
     cancelAnimationFrame(raf);
     audio?.pause();
+    clearInterval(alongT);
+    if (o.endCard === false) window.removeEventListener("pointermove", wake);
     removeEventListener("keydown", key, true);
     root.remove();
     o.onClose?.();
@@ -155,7 +248,8 @@ function play(o) {
   function act(k) {
     if (k === "close") return close();
     if (k === "again") { if (audio) audio.volume = 1; return seek(0); }
-    if (k === "next") return seek(shown + 1);
+    // Next on the last slide ends it (clicking through has no clock to end it).
+    if (k === "next") return shown >= slides.length - 1 ? end() : seek(shown + 1);
     if (k === "back") return seek(shown - 1);
     if (k === "play") return setPaused(!paused);
     if (k === "mute" && audio) { audio.muted = !audio.muted; root.querySelector('[data-k="mute"]').innerHTML = icon(audio.muted ? "mute" : "sound"); }
@@ -165,7 +259,9 @@ function play(o) {
   // The controls fade when the pointer rests.
   let idle = 0;
   const wake = () => { root.classList.remove("tm-show-idle"); clearTimeout(idle); idle = setTimeout(() => root.classList.add("tm-show-idle"), 2200); };
-  root.addEventListener("pointermove", wake);
+  // Over the map (a walkthrough) the show only covers its photos, so moving anywhere wakes the controls.
+  const wakeOn = o.endCard === false ? window : root;
+  wakeOn.addEventListener("pointermove", wake);
   wake();
   // Swipe on a phone: left for next, right for back.
   let sx = null;

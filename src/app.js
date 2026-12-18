@@ -243,6 +243,25 @@ function drawRoute(animating = -1) {
 
 let journey = 0; // bumped to cancel a journey in flight
 const vehicleLayer = L.layerGroup().addTo(map);
+// Where the photos on screen in a walkthrough were taken (Jack, 18 Dec): a ring on the map at each, cleared with the
+// next photos. Photos without a location get none.
+const photoMarkLayer = L.layerGroup().addTo(map);
+function markPhotos(srcs = [], o = {}) {
+  photoMarkLayer.clearLayers();
+  if (!trip || !srcs.length) return;
+  const want = new Set(srcs), pts = [];
+  const all = [...(trip.photos || []), ...trip.stops.flatMap((s) => s.photos || [])];
+  for (const p of all) {
+    if (!want.has(p.src)) continue;
+    const at = spot(p);
+    if (!at) continue;
+    want.delete(p.src);
+    pts.push(at);
+    L.marker(at, { icon: L.divIcon({ className: "", html: '<div class="tm-walk-mark"></div>', iconSize: [26, 26], iconAnchor: [13, 13] }), interactive: false, keyboard: false, zIndexOffset: 1500 }).addTo(photoMarkLayer);
+  }
+  // Close in on where they were taken (Jack, 18 Dec: zoomed too far out), keeping clear of the photos on screen.
+  if (o.move && pts.length && !travelling()) map.flyToBounds(L.latLngBounds(pts).pad(0.2), { ...padding(), maxZoom: 16, duration: 1.1 });
+}
 function stopJourney() { journey++; vehicleLayer.clearLayers(); clearTrail(); map.getContainer().classList.remove("tm-travelling"); }
 
 const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
@@ -282,6 +301,8 @@ const sleep = (ms, id) => new Promise((r) => setTimeout(() => r(id === journey),
 const settle = (id) => new Promise((r) => { let done = false; const end = () => { if (!done) { done = true; r(id === journey); } }; map.once("moveend", end); setTimeout(end, 2600); });
 
 // Travel along legs [{ by, path }]: frame them all, then run a vehicle along each in turn, drawing the line behind it.
+// A walkthrough paused (src/show.js): the vehicle waits where it is until it plays again.
+let travelHold = false;
 async function travel(legs) {
   stopJourney();
   const id = journey;
@@ -311,11 +332,14 @@ async function travel(legs) {
     const el = () => v.getElement()?.querySelector(".tm-vehicle");
     // Screen pixels a second: brisk, but every leg gets long enough to watch.
     const ms = Math.min(plane ? 5200 : 4200, Math.max(plane ? 2600 : 1500, total * (plane ? 6 : 5)));
-    const start = performance.now();
+    let start = performance.now(), last = start;
     let seg = 1, facing = 1;
     const ok = await new Promise((resolve) => {
       const tick = (now) => {
         if (id !== journey) return resolve(false);
+        if (travelHold) start += now - last;
+        last = now;
+        if (travelHold) return requestAnimationFrame(tick);
         const t = Math.min(1, (now - start) / ms), d = ease(t) * total;
         while (seg < cum.length - 1 && cum[seg] < d) seg++;
         const a = pts[seg - 1], b = pts[seg], f = (d - cum[seg - 1]) / (cum[seg] - cum[seg - 1] || 1);
@@ -489,7 +513,11 @@ function padding() {
   if (stage) {
     const r = stage.getBoundingClientRect(), top = stage.closest(".tm-show-top") || r.left < innerWidth * 0.3;
     if (top) return { paddingTopLeft: [40, r.bottom + 24], paddingBottomRight: [40, 110] };
-    return stage.closest(".tm-show-left") ? { paddingTopLeft: [r.right + 32, 40], paddingBottomRight: [40, 110] } : { paddingTopLeft: [40, 40], paddingBottomRight: [Math.max(40, innerWidth - r.left + 32), 110] };
+    // The side the next stop's photos will take (set by src/walk.js before the map moves), else where they are now;
+    // the photo area is the same size on either side.
+    const left = (document.documentElement.dataset.walkSide || (stage.closest(".tm-show-left") ? "left" : "right")) === "left";
+    const edge = Math.min(r.left, innerWidth - r.right), w = r.width;
+    return left ? { paddingTopLeft: [edge + w + 32, 40], paddingBottomRight: [40, 110] } : { paddingTopLeft: [40, 40], paddingBottomRight: [edge + w + 32, 110] };
   }
   // The small map preview beside Edit trip has nothing over it.
   if (document.body.classList.contains("tm-editing")) return { paddingTopLeft: [24, 24], paddingBottomRight: [24, 24] };
@@ -1263,7 +1291,7 @@ function openPhotos() {
   window.TM?.openPhotos?.({ trips: [trip.id], stop: idx >= 0 ? trip.stops[idx].id : "", back: { from: "map", trip: trip.id, idx } });
 }
 $("photos-open").addEventListener("click", openPhotos);
-// Walkthroughs (src/walk.js) and the Shows page (src/shows.js).
+// Walkthroughs (src/walk.js) and the Saved page (src/shows.js).
 $("walk-open").addEventListener("click", () => window.TM?.openWalk?.());
 $("shows-open").addEventListener("click", () => window.TM?.openShows?.());
 
@@ -1314,7 +1342,10 @@ function renderPicker(first) {
   }).join("");
   const globe = !q.length && trips.length > 1 ? `<button class="tm-trip-row tm-trip-new" data-pick-globe><span class="tm-trip-thumb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3Z"/></svg></span><span class="tm-trip-main"><span class="tm-trip-title">All trips on a globe</span><span class="tm-trip-meta">And the countries you've been to · G</span></span></button>` : "";
   const add = me ? `<button class="tm-trip-row tm-trip-new" data-pick-new><span class="tm-trip-thumb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><span class="tm-trip-main"><span class="tm-trip-title">New trip</span><span class="tm-trip-meta">Make one from your photos · N</span></span></button>` : "";
-  $("picker-list").innerHTML = globe + add + (rows || '<p class="tm-note">No trips match that.</p>');
+  // Saved (Jack, 18 Dec): slideshows and links to ones Claude made span trips, so they live here and on the globe,
+  // not in a trip's top bar.
+  const saved = me && !q.length ? `<button class="tm-trip-row tm-trip-new" data-pick-saved><span class="tm-trip-thumb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></span><span class="tm-trip-main"><span class="tm-trip-title">Saved</span><span class="tm-trip-meta">Slideshows, and ones Claude made · W</span></span></button>` : "";
+  $("picker-list").innerHTML = globe + saved + add + (rows || '<p class="tm-note">No trips match that.</p>');
   $("picker-list").querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
 }
 $("trip-pick").addEventListener("click", (e) => { e.stopPropagation(); $("picker").hidden ? openPicker() : closePicker(); });
@@ -1324,6 +1355,7 @@ $("picker").addEventListener("click", (e) => {
   if (c) { pickShow = c.dataset.show; pickSel = 0; return renderPicker(); }
   if (e.target.closest("[data-pick-new]")) { closePicker(); return window.TM?.openGuide?.(); }
   if (e.target.closest("[data-pick-globe]")) { closePicker(); return openGlobe(); }
+  if (e.target.closest("[data-pick-saved]")) { closePicker(); return window.TM?.openShows?.(); }
   const r = e.target.closest("[data-pick-trip]");
   if (r) { closePicker(); openTrip(r.dataset.pickTrip, -1); }
 });
@@ -1426,7 +1458,7 @@ const actions = () => [
   { action: "trips", title: "Your trips", sub: `Switch trip · T` },
   { action: "globe", title: "All trips on a globe", sub: "And the countries you've been to · G" },
   { action: "new", title: "New trip", sub: "Make a trip from your photos · N" },
-  { action: "shows", title: "Shows", sub: "Slideshows, and links to ones Claude made · W" },
+  { action: "shows", title: "Saved", sub: "Slideshows, and links to ones Claude made · W" },
   ...(trip ? [{ action: "walk", title: "Run a walkthrough", sub: `${trip.title} on the map, with music · R` }] : []),
   ...(trip?.access === "edit" ? [{ action: "edit", title: "Edit this trip", sub: trip.title }] : []),
   ...(trip?.manage ? [{ action: "people", title: "People", sub: `Who can see and edit ${trip.title}` }] : []),
@@ -1547,6 +1579,10 @@ window.TM = { ...window.TM,
   trips: () => trips,
   me: () => me,
   go: (i, force) => go(i, force),
+  holdJourney: (v) => { travelHold = !!v; },
+  markPhotos: (srcs, o) => markPhotos(srcs, o),
+  // Each photo of this trip taken on the way to a stop: src -> that stop's id (scripts/photo-filter.mjs waysOf).
+  onTheWay: () => (trip && window.PhotoFilter?.waysOf ? window.PhotoFilter.waysOf(trip, stopPhotos) : new Map()),
   stopPhotos: (s) => stopPhotos(s),
   stepping: () => nav,
   lightbox: (list, n, tools) => lightbox(list, n, tools),

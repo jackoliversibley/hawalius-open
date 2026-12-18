@@ -1,7 +1,7 @@
 // Slideshow and walkthrough tools for the MCP server: who is in the photos across every trip you can work on, finding
 // and picking photos across trips ("Ada over the years"), birthdays for ages, music, and saving slideshows, links
 // (such as an artifact Claude made) and trip walkthroughs. The picking and timing are scripts/shows.mjs, the same as
-// the app's Shows page, and every save goes through the app's own API (/api/shows, /api/trips/<id>), so it is checked
+// the app's Saved page, and every save goes through the app's own API (/api/shows, /api/trips/<id>), so it is checked
 // exactly as in the app. Who is in a photo comes only from trips you are a Trip admin of, as in the app.
 import { ToolError } from "./tools.js";
 import { entriesOf, crowdOf } from "../../scripts/photo-filter.mjs";
@@ -180,7 +180,7 @@ export const SHOW_TOOLS = [
   {
     name: "list_shows",
     title: "List shows",
-    description: "Slideshows and saved links on the Shows shelf that you made or can watch.",
+    description: "Slideshows and saved links on the Saved page that you made or can watch.",
     inputSchema: { type: "object", properties: {} },
     annotations: read,
     async run(c) {
@@ -192,7 +192,7 @@ export const SHOW_TOOLS = [
   {
     name: "save_slideshow",
     title: "Save a slideshow",
-    description: "Saves a slideshow on the Shows shelf (new, or changes one of yours by show_id). items in order: photos { src, caption? } and title cards { card: { title, sub? } } such as a year or \"Ada, aged 6\". Layouts (one, two, three, four, mosaic) and transitions are chosen automatically to the music's beats; set layout or transition on an item only when asked. visibility: \"me\" (default), \"people\" (anyone who can already see every trip in it) or \"link\" (anyone with the link, until it's changed back). Ask before anything other than \"me\".",
+    description: "Saves a slideshow on the Saved page (new, or changes one of yours by show_id). items in order: photos { src, caption? } and title cards { card: { title, sub? } } such as a year or \"Ada, aged 6\". Layouts (one, two, three, four, mosaic) and transitions are chosen automatically to the music's beats; set layout or transition on an item only when asked. visibility: \"me\" (default), \"people\" (anyone who can already see every trip in it) or \"link\" (anyone with the link, until it's changed back). Ask before anything other than \"me\".",
     inputSchema: { type: "object", properties: {
       show_id: { type: "string", description: "To change one of yours" },
       title: { type: "string" },
@@ -214,8 +214,8 @@ export const SHOW_TOOLS = [
   },
   {
     name: "save_show_link",
-    title: "Save a link on the Shows shelf",
-    description: "Saves a link to a slideshow or page made elsewhere, such as an artifact you made on claude.ai, on the person's Shows shelf in Hawalius, with a title and an optional cover photo. It opens only for people it's shared with where it was made.",
+    title: "Save a link on the Saved page",
+    description: "Saves a link to a slideshow or page made elsewhere, such as an artifact you made on claude.ai, on the person's Saved page in Hawalius, with a title and an optional cover photo. It opens only for people it's shared with where it was made.",
     inputSchema: { type: "object", properties: { show_id: { type: "string" }, title: { type: "string" }, url: { type: "string", description: "An https address" }, cover: { type: "string", description: "A photo src for the tile" }, visibility: { type: "string", enum: ["me", "people"], default: "me" } }, required: ["title", "url"] },
     annotations: write,
     async run(c, a) {

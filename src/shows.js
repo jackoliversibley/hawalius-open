@@ -1,7 +1,8 @@
-// The Shows page (#shows): slideshows and saved links (such as a slideshow Claude made as an artifact on claude.ai),
+// The Saved page (#shows): everything saved to play, across trips: slideshows, walkthroughs and saved links (such as a slideshow Claude made as an artifact on claude.ai),
 // and the slideshow maker. Pick an idea ("Someone over the years", "Best of a trip" ...), who or what it's about and
 // some music; the photos are picked across every trip you can see (scripts/shows.mjs, window.Shows), and you can take
-// any out before saving. Shows are saved by worker/shows.js and played by src/show.js.
+// any out before saving. Shows are saved by worker/shows.js and played by src/show.js. Opened from a trip it shows
+// that trip's (Jack, 18 Dec), and you tick other trips to see theirs too; from the globe it shows every trip's.
 {
 const TM = window.TM;
 const $ = (id) => document.getElementById(id);
@@ -23,7 +24,7 @@ function page() {
   el.id = "shelf";
   el.className = "tm-shelf";
   el.setAttribute("role", "dialog");
-  el.setAttribute("aria-label", "Shows");
+  el.setAttribute("aria-label", "Saved");
   el.hidden = true;
   document.body.append(el);
   el.addEventListener("click", click);
@@ -33,7 +34,8 @@ function page() {
 }
 
 async function open(o = {}) {
-  st = { view: "list", shows: null, signals: {}, msg: "", back: o.back || null };
+  const here = o.all ? null : TM.current?.().trip;
+  st = { view: "list", shows: null, signals: {}, msg: "", back: o.back || null, trips: new Set(here ? [here.id] : TM.trips().map((t) => t.id)) };
   page().hidden = false;
   document.documentElement.classList.add("tm-shelf-open");
   if (location.hash.slice(1) !== "shows") history.replaceState(null, "", "#shows");
@@ -71,24 +73,51 @@ const people = () => window.PhotoFilter.crowdOf(st.signals).list.filter((x) => x
 function render() {
   if (!st) return;
   const head = `<header class="tm-shelf-head">
-    <button class="ui-button tm-pill" data-act="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>${st.view === "list" ? "Map" : "Shows"}</span></button>
-    <h1 class="ui-title">${st.view === "build" ? (st.b.id ? "Edit slideshow" : "New slideshow") : st.view === "link" ? "Save a Claude artifact" : "Shows"}</h1>
+    <button class="ui-button tm-pill" data-act="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>${st.view === "list" ? "Map" : "Saved"}</span></button>
+    <h1 class="ui-title">${st.view === "build" ? (st.b.id ? "Edit slideshow" : "New slideshow") : st.view === "link" ? "Save a Claude artifact" : "Saved"}</h1>
     ${st.view === "list" ? `<button class="ui-button tm-pill" data-act="link" title="Keep the link to a slideshow or page Claude made for you on claude.ai">${LINK}<span>Save a Claude artifact</span></button><button class="ui-button ui-button--primary" data-act="new">New slideshow</button>` : ""}
   </header>`;
   page().innerHTML = head + `<div class="tm-shelf-body">${st.view === "build" ? buildHTML() : st.view === "link" ? linkHTML() : listHTML()}</div>`;
   if (st.view === "build") TM.music.picker(page().querySelector("[data-music]"), st.b.music, (m) => { st.b.music = m; st.b.beats = null; fitLine(); });
 }
 
+// Walkthroughs are saved in their trips (src/walk.js); they play on the trip's map.
+const walks = () => TM.trips().flatMap((t) => (Array.isArray(t.walkthroughs) ? t.walkthroughs : []).map((x) => ({ t, x })));
+// Which trips to show: ticked ones. A link saved without a trip shows whatever is ticked.
+const inView = (ids) => !ids?.length || ids.some((id) => st.trips.has(id));
+function filterHTML() {
+  const all = TM.trips();
+  if (all.length < 2) return "";
+  const count = (id) => (st.shows || []).filter((s) => s.trips?.includes(id)).length + walks().filter((w) => w.t.id === id).length;
+  const every = all.every((t) => st.trips.has(t.id));
+  return `<fieldset class="tm-saved-trips"><legend class="ui-footnote ui-secondary">Trips</legend>
+    <label class="tm-walk-check"><input type="checkbox" data-trips-all${every ? " checked" : ""}> All trips</label>
+    ${all.map((t) => `<label class="tm-walk-check"><input type="checkbox" data-trip="${esc(t.id)}"${st.trips.has(t.id) ? " checked" : ""}> ${esc(t.title)} <span class="ui-chip">${count(t.id)}</span></label>`).join("")}</fieldset>`;
+}
+function walksHTML() {
+  const list = walks().filter((w) => st.trips.has(w.t.id));
+  if (!list.length) return "";
+  return `<h2 class="ui-headline tm-saved-h">Walkthroughs</h2><ul class="tm-shelf-grid">${list.map(({ t, x }) => {
+    const h = t.hero || t.stops.find((s) => s.hero)?.hero;
+    return `<li><button class="tm-show-tile" data-walk="${esc(t.id)}" data-walk-id="${esc(x.id)}">
+    <span class="tm-show-tile-img"${h ? ` style="background-image:url('${esc(h).replace(/'/g, "%27")}')"` : ""}>${h ? "" : PLAY}</span>
+    <span class="ui-headline">${esc(x.name || "Walkthrough")}</span>
+    <span class="ui-footnote ui-secondary">${esc([`Walkthrough · ${t.title}`, x.music ? "music" : ""].filter(Boolean).join(" · "))}</span>
+  </button></li>`;
+  }).join("")}</ul>`;
+}
 function listHTML() {
   if (!st.shows) return `<ul class="tm-shelf-grid">${[1, 2, 3].map(() => `<li><div class="tm-show-tile-img ui-skeleton"></div></li>`).join("")}</ul>`;
-  if (!st.shows.length) return `<div class="tm-shelf-empty"><p class="ui-headline">No shows yet. Three ways to make one:</p>
+  if (!st.shows.length && !walks().length) return `<div class="tm-shelf-empty"><p class="ui-headline">Nothing saved yet. Three ways to make a slideshow:</p>
     <ul class="ui-secondary">
       <li><strong>New slideshow:</strong> pick an idea, such as someone over the years, and Hawalius picks the photos and times them to the music.</li>
       <li><strong>Ask Claude:</strong> with Hawalius connected to Claude (Settings, Connectors), ask for "a slideshow of the kids over the years". It saves here by itself.</li>
       <li><strong>Save a Claude artifact:</strong> if Claude made you a page on claude.ai, such as an interactive slideshow, keep its link here with the rest.</li>
     </ul></div>`;
-  return `<p class="ui-summary ui-secondary">${st.shows.length} show${st.shows.length === 1 ? "" : "s"}. Slideshows play here; links open where they were made.</p>
-  <ul class="tm-shelf-grid">${st.shows.map((s) => `<li><button class="tm-show-tile" data-show="${esc(s.id)}">
+  const shows = st.shows.filter((s) => inView(s.trips));
+  return `${filterHTML()}${walksHTML()}<h2 class="ui-headline tm-saved-h">Slideshows and links</h2>
+  ${shows.length ? `<p class="ui-summary ui-secondary">Slideshows play here; links open where they were made.</p>` : `<p class="ui-secondary">None from these trips. Tick more trips above, or make a new slideshow.</p>`}
+  <ul class="tm-shelf-grid">${shows.map((s) => `<li><button class="tm-show-tile" data-show="${esc(s.id)}">
     <span class="tm-show-tile-img"${s.cover ? ` style="background-image:url('${esc(s.cover).replace(/'/g, "%27")}')"` : ""}>${s.cover ? "" : s.kind === "link" ? LINK : PLAY}</span>
     <span class="ui-headline">${esc(s.title)}</span>
     <span class="ui-footnote ui-secondary">${esc([s.kind === "link" ? `Link · ${hostOf(s.url)}` : `${s.count} photos${s.music ? " · music" : ""}`, s.mine ? WHO.find(([k]) => k === s.visibility)?.[1] : "Shared with you"].join(" · "))}</span>
@@ -102,6 +131,7 @@ function linkHTML() {
     <p class="ui-secondary">When Claude makes you something on claude.ai from your photos, such as an interactive slideshow (an artifact), paste its link here to keep it with your shows. Copy the link from the artifact's Share or Publish button. It opens only for people it's shared with on claude.ai; slideshows saved by Claude through Hawalius appear here by themselves.</p>
     <label>Title<input class="ui-input" data-f="title" value="${esc(b.title)}" maxlength="100"></label>
     <label>Address<input class="ui-input" data-f="url" value="${esc(b.url)}" placeholder="https://claude.ai/…" inputmode="url"></label>
+    <fieldset class="tm-saved-trips"><legend class="ui-footnote ui-secondary">Trips it's from (so it shows with them)</legend>${TM.trips().map((t) => `<label class="tm-walk-check"><input type="checkbox" data-link-trip="${esc(t.id)}"${(b.trips || []).includes(t.id) ? " checked" : ""}> ${esc(t.title)}</label>`).join("")}</fieldset>
     <label>Cover photo (optional)<select class="tm-select" data-f="cover">${options([["", "None"], ...coverChoices()], b.cover || "")}</select></label>
     <label>Who can see it<select class="tm-select" data-f="visibility">${options(WHO.slice(0, 2), b.visibility)}</select></label>
     <div class="tm-walk-actions"><button class="ui-button ui-button--primary" data-act="save-link">Save link</button>${b.id ? '<button class="ui-button ui-button--destructive" data-act="delete">Delete</button>' : ""}</div>
@@ -215,7 +245,7 @@ async function edit(id) {
   const r = await fetch(`api/shows/${encodeURIComponent(id)}`).catch(() => null);
   if (!r?.ok) return;
   const s = await r.json();
-  if (s.kind === "link") { st.b = { id: s.id, title: s.title, url: s.url, cover: s.cover, visibility: s.visibility }; st.view = "link"; return render(); }
+  if (s.kind === "link") { st.b = { id: s.id, title: s.title, url: s.url, cover: s.cover, visibility: s.visibility, trips: s.trips || [] }; st.view = "link"; return render(); }
   newBuild({ id: s.id, title: s.title, music: s.music, pace: s.pace || "beat", seconds: s.seconds || 4, visibility: s.visibility, ages: !!s.ages, autoTitle: false, link: s.link,
     items: s.items.map((x) => (x.card ? { card: x.card } : { ...x, label: x.caption || "" })) });
   render();
@@ -238,7 +268,7 @@ const newId = (title) => `${String(title).toLowerCase().normalize("NFKD").replac
 async function save(kind) {
   const b = st.b;
   const id = b.id || newId(b.title || "show");
-  const body = kind === "link" ? { kind, title: b.title, url: b.url, cover: b.cover || null, visibility: b.visibility || "me" }
+  const body = kind === "link" ? { kind, title: b.title, url: b.url, cover: b.cover || null, visibility: b.visibility || "me", trips: b.trips || [] }
     : { kind, title: b.title || "Slideshow", visibility: b.visibility, music: b.music || null, pace: b.pace, seconds: +b.seconds || 4, ages: !!b.ages,
       items: b.items.map((x) => (x.card ? { card: x.card } : { src: x.src, ...(x.caption ? { caption: x.caption.slice(0, 140) } : {}) })) };
   st.msg = "Saving…"; render();
@@ -261,11 +291,17 @@ function click(e) {
   const a = e.target.closest("[data-act]")?.dataset.act;
   if (a === "back") { if (st.view === "list") return close(); st.view = "list"; st.msg = ""; return render(); }
   if (a === "new") { newBuild(); return render(); }
-  if (a === "link") { st.b = { title: "", url: "", cover: "", visibility: "me" }; st.view = "link"; st.msg = ""; return render(); }
+  if (a === "link") { st.b = { title: "", url: "", cover: "", visibility: "me", trips: TM.current?.().trip ? [TM.current().trip.id] : [] }; st.view = "link"; st.msg = ""; return render(); }
   if (a === "save") return save("slideshow");
   if (a === "save-link") return save("link");
   if (a === "play") return preview();
   if (a === "delete") return remove();
+  const wk = e.target.closest("[data-walk]");
+  if (wk) {
+    const t = TM.trips().find((x) => x.id === wk.dataset.walk), x = t?.walkthroughs?.find((y) => y.id === wk.dataset.walkId);
+    if (t && x) { close(); TM.playWalk(t, x); }
+    return;
+  }
   const show = e.target.closest("[data-show]")?.dataset.show;
   if (show) {
     const s = st.shows.find((x) => x.id === show);
@@ -276,6 +312,9 @@ function click(e) {
   if (drop != null) { st.b.items.splice(+drop, 1); st.b.items = st.b.items.filter((x, k, all) => !(x.card && (!all[k + 1] || all[k + 1].card))); render(); fitLine(); }
 }
 function change(e) {
+  if (st && "tripsAll" in e.target.dataset) { st.trips = new Set(e.target.checked ? TM.trips().map((t) => t.id) : []); return render(); }
+  if (st && e.target.dataset.trip) { st.trips[e.target.checked ? "add" : "delete"](e.target.dataset.trip); return render(); }
+  if (st?.b && e.target.dataset.linkTrip) { const id = e.target.dataset.linkTrip, l = new Set(st.b.trips || []); l[e.target.checked ? "add" : "delete"](id); st.b.trips = [...l]; return; }
   const f = e.target.dataset.f;
   if (!f || !st?.b) return;
   const b = st.b;
