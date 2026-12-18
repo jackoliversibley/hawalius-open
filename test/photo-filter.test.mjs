@@ -1,7 +1,7 @@
 // The Photo manager's sums (scripts/photo-filter.mjs): photos across trips, filtered and grouped.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { entriesOf, filterPhotos, groupPhotos, topPicks, peopleCounts, namesIn } from "../scripts/photo-filter.mjs";
+import { entriesOf, filterPhotos, groupPhotos, topPicks, peopleCounts, namesIn, crowd, keysIn } from "../scripts/photo-filter.mjs";
 
 const ph = (src, taken, more = {}) => ({ src: `photos/${src}.jpg`, taken, ...more });
 const a = {
@@ -82,4 +82,39 @@ test("groups by trip, stop, month, day and person", () => {
   assert.equal(groupPhotos(all, "day", signals)[0].title, "1 Aug 2025");
   const byPerson = groupPhotos(all, "person", signals);
   assert.deepEqual(byPerson.map((g) => [g.title, g.items.length]), [["Sam", 3], ["Alex", 1], ["No one named", 4]]);
+});
+
+test("everyone across trips: named by name, the Mac's unnamed ids by id, hand-made ones per trip", () => {
+  const sig = {
+    alps: { min: 2, edits: { made: ["n1"] }, people: [{ id: "p1", name: "Sam", photos: 5, face: "p1" }, { id: "p2", photos: 4, face: "p2" }, { id: "p3", photos: 1, face: "p3" }, { id: "p4", photos: 3, dismissed: true }, { id: "n1", photos: 1 }],
+      photos: { "photos/a1.jpg": { people: ["p1", "p2"] }, "photos/a2.jpg": { people: ["p3"], dismissed: ["p4"] }, "photos/a3.jpg": { people: ["n1"] } } },
+    coast: { people: [{ id: "p7", name: "Sam", photos: 2 }, { id: "p2", photos: 3 }, { id: "p3", name: "Alex", photos: 1, face: "p3" }, { id: "n1", photos: 1 }],
+      photos: { "photos/b1.jpg": { people: ["p7", "p2", "p3"] }, "photos/b2.jpg": { people: ["n1"] } } },
+  };
+  const cr = crowd(sig);
+  const sam = cr.get("@Sam");
+  assert.deepEqual(sam.members.map((m) => `${m.trip}/${m.id}`), ["alps/p1", "coast/p7"]);
+  assert.equal(sam.photos, 7);
+  assert.deepEqual(sam.face, { trip: "alps", id: "p1" });
+  // The same unnamed id on two trips is one person, a suggestion as they're in at least the trip's min photos.
+  const p2 = cr.get("#p2");
+  assert.equal(p2.photos, 7);
+  assert.equal(p2.suggested, true);
+  // Named on one trip: their unnamed self on another trip joins that name.
+  assert.deepEqual(cr.get("@Alex").members.map((m) => m.trip), ["alps", "coast"]);
+  assert.equal(cr.keyOf("alps", "p3"), "@Alex");
+  // Added by hand: one per trip.
+  assert.ok(cr.get("#alps/n1").made);
+  assert.ok(cr.get("#coast/n1"));
+  assert.equal(cr.get("#p4").dismissed, true);
+  assert.equal(cr.get("#p4").suggested, false);
+  const all = entriesOf([a, b]);
+  const at = (src) => all.find((x) => x.p.src === `photos/${src}.jpg`);
+  assert.deepEqual(keysIn(at("a2"), sig, cr), ["@Alex", "#p4"]);
+  assert.deepEqual(namesIn(at("a2"), sig), ["Alex"]);
+  const srcs = (f) => filterPhotos(all, f, sig).map((x) => x.p.src.slice(7, 9)).sort();
+  assert.deepEqual(srcs({ people: ["#p2"] }), ["a1", "b1"]);
+  assert.deepEqual(srcs({ people: ["@Alex"] }), ["a2", "b1"]);
+  assert.deepEqual(srcs({ people: ["#p4"] }), ["a2"]);
+  assert.deepEqual(srcs({ people: ["#coast/n1"] }), ["b2"]);
 });

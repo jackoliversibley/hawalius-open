@@ -22,19 +22,71 @@ export function entriesOf(trips) {
   return out;
 }
 
-// Who is in a photo, by name: only people a trip admin has named (Edit trip > Photos > People), so the same name
-// in two trips is one person here. signals: { [trip id]: what GET /api/trips/<id>/signals answers }.
+// Who is in a photo, by name: only people a trip admin has named (Edit trip > Photos > People, or the Photo manager's
+// People), so the same name in two trips is one person here, and someone the Mac found under the same id on another
+// trip counts too (see crowd). signals: { [trip id]: what GET /api/trips/<id>/signals answers }.
 export function namesIn(x, signals) {
-  const sig = signals?.[x.t.id];
-  if (!sig?.photos) return [];
-  const named = new Map((sig.people || []).filter((q) => q.name).map((q) => [q.id, q.name]));
-  return [...new Set((sig.photos[x.p.src]?.people || []).map((id) => named.get(id)).filter(Boolean))];
+  const ids = signals?.[x.t.id]?.photos?.[x.p.src]?.people;
+  if (!ids?.length) return [];
+  const cr = crowdOf(signals);
+  return [...new Set(ids.map((id) => cr.keyOf(x.t.id, id)).filter((k) => k.startsWith("@")).map((k) => k.slice(1)))];
 }
 export function peopleCounts(entries, signals) {
   const n = new Map();
   for (const x of entries) for (const name of namesIn(x, signals)) n.set(name, (n.get(name) || 0) + 1);
   return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name, count]) => ({ name, count }));
 }
+
+// Everyone in the trips you manage, as one list across trips, for naming and tidying people in the Photo manager.
+// A named person is one person by name, whichever trips they are in. Someone the Mac found but nobody has named
+// (p1, p2, ...) is one person by id, since the Mac gives the same person the same id on every trip; if any trip names
+// that id, they join the person of that name. Someone added by hand (n1, n2, ...) belongs to their own trip only.
+// Keys: "@<name>" for a named person, "#<id>" for an unnamed one, "#<trip>/<id>" for an unnamed one added by hand.
+// Each person: { key, name, members: [{ trip, id, face, photos, dismissed }], photos, face: { trip, id } or null,
+// named, made, dismissed (every part of them dismissed), suggested (unnamed, and in at least a trip's min photos) }.
+export const byHand = (id) => /^n\d+$/.test(id);
+export function crowd(signals) {
+  const nameOfId = new Map();
+  for (const sig of Object.values(signals || {})) for (const q of sig?.people || []) if (q.name && !byHand(q.id) && !nameOfId.has(q.id)) nameOfId.set(q.id, q.name);
+  const keyOf = new Map(), people = new Map();
+  for (const [trip, sig] of Object.entries(signals || {})) {
+    const made = new Set(sig?.edits?.made || []);
+    for (const q of sig?.people || []) {
+      const name = q.name || (!byHand(q.id) && nameOfId.get(q.id)) || "";
+      const key = name ? `@${name}` : byHand(q.id) ? `#${trip}/${q.id}` : `#${q.id}`;
+      keyOf.set(`${trip}|${q.id}`, key);
+      if (!people.has(key)) people.set(key, { key, name, members: [], photos: 0, face: null, named: !!name, made: false });
+      const x = people.get(key);
+      x.members.push({ trip, id: q.id, face: q.face || null, photos: q.photos || 0, dismissed: !!q.dismissed, min: sig.min || 3 });
+      x.photos += q.photos || 0;
+      if (made.has(q.id)) x.made = true;
+    }
+  }
+  const list = [...people.values()].map((x) => {
+    const pic = [...x.members].sort((a, b) => !!b.face - !!a.face || b.photos - a.photos).find((m) => m.face);
+    const dismissed = x.members.every((m) => m.dismissed);
+    const live = x.members.filter((m) => !m.dismissed);
+    return { ...x, face: pic ? { trip: pic.trip, id: pic.face } : null, dismissed,
+      photos: live.length ? live.reduce((n, m) => n + m.photos, 0) : x.photos,
+      suggested: !dismissed && !x.named && !x.made && live.some((m) => m.photos >= m.min) };
+  }).sort((a, b) => b.photos - a.photos || (a.name || "~").localeCompare(b.name || "~") || a.key.localeCompare(b.key));
+  return { list, keyOf: (trip, id) => keyOf.get(`${trip}|${id}`) || (byHand(id) ? `#${trip}/${id}` : `#${id}`), get: (key) => list.find((x) => x.key === key) || null };
+}
+// Who is in a photo, as crowd keys, dismissed people included (so a dismissed person's photos can still be looked at).
+export function keysIn(x, signals, cr) {
+  const s = signals?.[x.t.id]?.photos?.[x.p.src];
+  if (!s) return [];
+  return [...new Set([...(s.people || []), ...(s.dismissed || [])].map((id) => cr.keyOf(x.t.id, id)))];
+}
+// The crowd for these signals, worked out once until a trip's signals change.
+let memo = { of: null, sigs: [], cr: null };
+export function crowdOf(signals) {
+  const sigs = Object.values(signals || {});
+  if (memo.of === signals && sigs.length === memo.sigs.length && sigs.every((s, i) => s === memo.sigs[i])) return memo.cr;
+  memo = { of: signals, sigs, cr: crowd(signals) };
+  return memo.cr;
+}
+const asKey = (w) => (/^[@#]/.test(w) ? w : `@${w}`);
 
 // The pick of each stop: its heroes (the trip's, the stop's and its places'), and the top fifth of its photos by
 // best-of score (or quality score), at least one. Hidden photos never count.
@@ -56,7 +108,7 @@ export function topPicks(entries) {
 
 const day = (p) => (typeof p.taken === "string" && /^\d{4}-\d\d-\d\d/.test(p.taken) ? p.taken.slice(0, 10) : "");
 
-// f: { trips: [ids] or null for all, stop, people: [names], show: all|best|hidden|noloc|unfiled, from, to, q }.
+// f: { trips: [ids] or null for all, stop, people: [crowd keys, or names], show: all|best|hidden|noloc|unfiled, from, to, q }.
 export function filterPhotos(entries, f = {}, signals = {}) {
   const trips = f.trips?.length ? new Set(f.trips) : null;
   let list = entries.filter((x) => !trips || trips.has(x.t.id));
@@ -65,7 +117,10 @@ export function filterPhotos(entries, f = {}, signals = {}) {
   else if (f.show === "noloc") list = list.filter((x) => x.p.lat == null);
   else if (f.show === "unfiled") list = list.filter((x) => !x.s);
   else if (f.show === "best") { const top = topPicks(list); list = list.filter((x) => top.has(x.key)); }
-  if (f.people?.length) list = list.filter((x) => { const n = namesIn(x, signals); return f.people.every((w) => n.includes(w)); });
+  if (f.people?.length) {
+    const cr = crowdOf(signals), want = f.people.map(asKey);
+    list = list.filter((x) => { const n = keysIn(x, signals, cr); return want.every((w) => n.includes(w)); });
+  }
   if (f.from) list = list.filter((x) => day(x.p) && day(x.p) >= f.from);
   if (f.to) list = list.filter((x) => day(x.p) && day(x.p) <= f.to);
   const words = String(f.q || "").toLowerCase().split(/\s+/).filter(Boolean);
