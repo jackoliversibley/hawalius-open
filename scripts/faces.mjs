@@ -8,6 +8,8 @@
 //   dismissed [<person>, ...]                        suggestions turned down: not shown as anyone, and not counted
 //   min     3                                        suggest only people found in at least this many photos
 //   born    { <person>: "2020-05-03" | "2020" }      a birthday, for ages in slideshows (scripts/shows.mjs)
+//   cover   { <person>: { src, thumb, x, y } }       the photo that shows someone, chosen by hand, centred on their
+//                                                    face at x, y (percent across and down the photo)
 // The signals themselves are never changed, so running the script again keeps every fix. Person ids are the
 // script's own (p1, p2, ...: the same person on every trip) or made here (n1, n2, ...).
 
@@ -34,8 +36,14 @@ export function checkEdits(x) {
   for (const k of ["names", "merged", "not", "add"]) if (!obj(x[k])) bad.push(`${k} must be an object`);
   for (const k of ["made", "dismissed"]) if (x[k] !== undefined && (!Array.isArray(x[k]) || x[k].length > 2000 || x[k].some((p) => typeof p !== "string" || !PERSON.test(p)))) bad.push(`${k} must be a list of person ids`);
   if (x.min !== undefined && (!Number.isInteger(x.min) || x.min < 1 || x.min > MIN_MAX)) bad.push(`min must be a whole number from 1 to ${MIN_MAX}`);
+  if (x.cover !== undefined && !obj(x.cover)) bad.push("cover must be an object");
   if (x.born !== undefined && !obj(x.born)) bad.push("born must be an object");
   if (bad.length) return bad;
+  const pct = (v) => Number.isFinite(v) && v >= 0 && v <= 100;
+  for (const [p, c] of Object.entries(x.cover || {})) {
+    if (!PERSON.test(p)) bad.push(`cover: "${p}" isn't a person id`);
+    else if (!c || typeof c !== "object" || !SRC.test(c.src || "") || c.src.includes("..") || (c.thumb !== undefined && (!SRC.test(c.thumb) || c.thumb.includes(".."))) || !pct(c.x) || !pct(c.y)) bad.push(`cover: ${p} needs { src, thumb, x, y } with x and y from 0 to 100`);
+  }
   for (const [p, d] of Object.entries(x.born || {})) {
     if (!PERSON.test(p)) bad.push(`born: "${p}" isn't a person id`);
     else if (d !== "" && !(typeof d === "string" && BORN.test(d) && +d.slice(0, 4) >= 1880 && +d.slice(0, 4) <= 2100 && (d.length === 4 || !Number.isNaN(Date.parse(d))))) bad.push(`born: ${p}'s birthday must be YYYY-MM-DD, or just the year`);
@@ -62,6 +70,8 @@ export function tidyEdits(x) {
   if (Number.isInteger(x?.min) && x.min !== MIN_DEFAULT) out.min = x.min;
   for (const [p, n] of Object.entries(x?.names || {})) if (n.trim()) out.names[p] = n.trim();
   for (const [a, b] of Object.entries(x?.merged || {})) out.merged[a] = b;
+  const cover = Object.entries(x?.cover || {}).map(([p, c]) => [p, { src: c.src, ...(c.thumb ? { thumb: c.thumb } : {}), x: Math.round(c.x), y: Math.round(c.y) }]);
+  if (cover.length) out.cover = Object.fromEntries(cover);
   const born = Object.entries(x?.born || {}).filter(([, d]) => d);
   if (born.length) out.born = Object.fromEntries(born);
   for (const k of ["not", "add"]) for (const [src, list] of Object.entries(x?.[k] || {})) if (list.length) out[k][src] = [...new Set(list)];
@@ -90,6 +100,12 @@ export function withEdits(sig, edits) {
     // Someone dismissed isn't anyone: not in the photo's people, so they earn it no points.
     const people = all.filter((p) => !gone.has(p)), dismissed = all.filter((p) => gone.has(p));
     if (dismissed.length) s.dismissed = dismissed; else delete s.dismissed;
+    // Where each face is (at: { <person>: [x, y, w, h] }, percent of the photo), under whoever they are now.
+    if (s.at) {
+      const at = {};
+      for (const [id, box] of Object.entries(s.at)) { const k = into(id); if (all.includes(k) && !at[k]) at[k] = box; }
+      if (Object.keys(at).length) s.at = at; else delete s.at;
+    }
     if (people.length) {
       s.people = people;
       // Someone tagged by hand counts as a middling face, so they still earn some of the people points.
@@ -103,8 +119,10 @@ export function withEdits(sig, edits) {
     // A face picture: their own, else one of the people merged into them.
     const face = pictured.has(id) ? id : raw.map((x) => x.id).find((r) => into(r) === id) || null;
     const name = ed.names?.[id] ?? nameOf.get(id) ?? raw.map((x) => x.id).filter((r) => into(r) === id).map((r) => ed.names?.[r] ?? nameOf.get(r)).find(Boolean);
+    // A photo chosen by hand to show them: their own, else that of someone merged into them.
+    const cover = ed.cover?.[id] || Object.entries(ed.cover || {}).find(([r]) => into(r) === id)?.[1];
     const born = ed.born?.[id] || Object.entries(ed.born || {}).find(([r]) => into(r) === id)?.[1];
-    return { id, ...(name ? { name } : {}), ...(born ? { born } : {}), photos: count.get(id) || 0, face, ...(gone.has(id) ? { dismissed: true } : {}) };
+    return { id, ...(name ? { name } : {}), ...(born ? { born } : {}), photos: count.get(id) || 0, face, ...(cover ? { cover } : {}), ...(gone.has(id) ? { dismissed: true } : {}) };
   }).filter((x) => x.photos || x.name || (ed.made || []).includes(x.id)).sort((a, b) => b.photos - a.photos || String(a.name || "~").localeCompare(String(b.name || "~")) || a.id.localeCompare(b.id));
   const merged = {};
   for (const a of Object.keys(ed.merged || {})) merged[a] = into(a);

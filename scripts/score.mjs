@@ -15,7 +15,8 @@ import { readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
 import { measurePixels, fingerprint, groups } from "./likeness.mjs";
-import { isBlank } from "./screenshots.mjs";
+import { isBlank, isFinger } from "./screenshots.mjs";
+import { settingsOf, byHand } from "./cleanup.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 
@@ -32,6 +33,9 @@ async function run() {
   for (const f of readdirSync(join(root, "trips")).filter((f) => f.endsWith(".photos.json"))) {
     const path = join(root, "trips", f);
     const list = JSON.parse(readFileSync(path, "utf8"));
+    // The trip's own clean-up settings, if it has them (the site-wide ones live on the site, not here).
+    const tripFile = join(root, "trips", f.replace(/\.photos\.json$/, ".json"));
+    const set = settingsOf(existsSync(tripFile) ? JSON.parse(readFileSync(tripFile, "utf8")) : null, null);
     let done = 0, missing = 0;
     const fresh = new Set();
     for (const p of list) {
@@ -40,7 +44,8 @@ async function run() {
       const m = await measure(file);
       Object.assign(p, fingerprint(m), { w: m.w, h: m.h });
       // One colour all over (a pocket, a covered lens): hidden, unless "hidden" is in its "manual".
-      if (isBlank(p) && !p.manual?.includes("hidden")) p.hidden = true;
+      if (set.blank && isBlank(p) && !byHand(p)) p.hidden = true;
+      if (set.finger && isFinger(p) && !byHand(p)) p.hidden = true;
       fresh.add(p);
       done++;
     }

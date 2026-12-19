@@ -100,8 +100,11 @@ function audioResponse(a, request) {
 }
 
 // Does a trip (one of its walkthroughs) or a show use this track?
-const usesTrack = (x, owner, id) => (x?.walkthroughs || []).some((w) => w?.music?.owner === owner && w.music.id === id) || (x?.music?.owner === owner && x.music.id === id);
+const usesTrack = (x, owner, id) => (x?.walkthroughs || []).some((w) => [].concat(w?.music || []).some((m) => m?.owner === owner && m.id === id)) || (x?.music?.owner === owner && x.music.id === id);
 
+// A link puts photos in front of people with no login, so it takes more than seeing a trip: the maker must be a
+// Collaborator or Trip admin of every trip in it (as for Claude's share_photos), and the link shows a trip's photos
+// only while they still are.
 // Can this person watch this show? The maker always; anyone who can see every trip in it when it's for "people".
 async function canWatch(show, user, can, ownerOfTrip) {
   if (!show) return false;
@@ -221,7 +224,12 @@ export async function showsApi(request, env, parts, user, json, ctx) {
       const bad = checkShow(body);
       if (bad.length) return json({ error: "The show has problems", problems: bad }, 400);
       // You can only put photos in a show from trips you can see, and music you could pick.
-      for (const tid of tripsOfShow(body)) { const o = await ctx.ownerOf(tid); if (!o || !ctx.can(tid, o)) return json({ error: `You can't see the trip "${tid}"` }, 403); }
+      for (const tid of tripsOfShow(body)) {
+        const o = await ctx.ownerOf(tid), level = o && ctx.can(tid, o);
+        if (!level) return json({ error: `You can't see the trip "${tid}"` }, 403);
+        // Anyone with the link sees these photos, so viewing the trip (or a 24-hour support grant) isn't enough.
+        if (body.visibility === "link" && level !== "edit") return json({ error: `Only a Collaborator or Trip admin of "${tid}" can share its photos by link. Choose another way to share it.` }, 403);
+      }
       if (body.music && body.music.owner !== LIBRARY && !musicOwners(user).includes(body.music.owner) && !usesTrack(old, body.music.owner, body.music.id)) return json({ error: "Pick music from your own tracks" }, 403);
       const now = new Date().toISOString();
       const show = {
@@ -252,7 +260,9 @@ const linkOf = (request, s) => `${new URL(request.url).origin}/shared/show/${s.i
 // /shared/show/<id>.<token>: a show anyone with its link can watch, without a login code, until its maker turns the
 // link off (or changes who can see it). The page loads the player as a file (no inline scripts); photos come through
 // here as viewer copies, so hidden photos never show and locations follow each trip's setting.
-export async function sharedShow(request, env, loadTrip) {
+// makerCan(show.owner) gives the maker's access as it is now, (trip id, owner) -> "edit" | "view" | null, or null when
+// they are gone or turned off: a trip they can no longer change drops out of the link.
+export async function sharedShow(request, env, loadTrip, makerCan = null) {
   const url = new URL(request.url);
   const m = url.pathname.match(/^\/shared\/show\/([a-z0-9-]{1,60})\.([0-9a-f]{36})(?:\/(data|music|p\/(\d{1,3})(\/thumb)?))?$/);
   if (!m) {
@@ -265,7 +275,9 @@ export async function sharedShow(request, env, loadTrip) {
   const show = await readJson(env, `shows/${m[1]}.json`);
   const gone = () => new Response("This link has ended. Ask whoever sent it for a new one.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
   if (!show || show.visibility !== "link" || !show.token || show.token !== m[2] || show.kind !== "slideshow") return gone();
-  const items = await resolveShow(env, show, loadTrip, null);
+  const can = makerCan ? await makerCan(show.owner) : () => "edit";
+  if (!can) return gone();
+  const items = await resolveShow(env, show, loadTrip, (tid, t) => can(tid, t.owner) === "edit");
   const base = `/shared/show/${m[1]}.${m[2]}`;
   if (!m[3]) {
     const body = `<!DOCTYPE html><html lang="en-GB"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex"><title>${esc(show.title)} · Hawalius</title>

@@ -1,8 +1,8 @@
 // Connecting Hawalius to Claude, or any other MCP client, with OAuth 2.1. The client registers itself
-// (/oauth/register), sends the person to /oauth/authorize, where they type their login code (or just press Allow if
-// they are already signed in), and swaps the code it gets back for tokens at /oauth/token (PKCE, S256 only).
-// Who may connect: every admin (the ADMIN_CODE, or a code with the admin role), and anyone else with a
-// working code, who then sees only the trips they own or may edit (worker/mcp/tools.js hides View-only trips).
+// (/oauth/register), sends the person to /oauth/authorize, where they type their email and password (or just press
+// Allow if they are signed in with a password), and swaps the code it gets back for tokens at /oauth/token (PKCE, S256 only).
+// Who may connect: anyone with an account (email and password; a login code alone isn't enough),
+// and the ADMIN_CODE where a host still sets one. Everyone but admins sees only the trips they own or may edit (worker/mcp/tools.js hides View-only trips).
 // ADMIN_ONLY = true would let only admins in. Everything below already works
 // per login code, with the same View or Edit access as the app, so opening it to everyone is ADMIN_ONLY = false.
 // A token stops working as soon as its code is turned off, deleted or replaced (or ADMIN_CODE changes). Codes and
@@ -14,8 +14,8 @@
 //   GET|POST /oauth/authorize                     the "Connect to Hawalius" page
 //   POST /oauth/token                             authorization_code and refresh_token grants
 import { checkPassword } from "../gate/passwords.js";
-import { hashCode, hmacHex, normalise, sameText } from "../gate/codes.js";
-import { codesPaused, logTry, networkKey, PAUSED, readSignedIn, storeOf } from "../gate/gate.js";
+import { hmacHex, normalise, sameText } from "../gate/codes.js";
+import { codesPaused, logTry, networkKey, PAUSED, LOCKED, passwordLocked, readSignedIn, storeOf } from "../gate/gate.js";
 import { doc, esc, HTML_HEADERS } from "../gate/pages.js";
 import { D1OAuthStore } from "./store.js";
 
@@ -119,13 +119,13 @@ function consentPage({ client, params, signedIn, error = "" }, status = 200) {
 <header class="ui-page-head">
 <p class="hw-wordmark"><picture><source srcset="/_gate/logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="/_gate/logo.svg" width="28" height="28" alt=""></picture><span>Hawalius</span></p>
 <h1 class="ui-large-title">Connect ${esc(name)}</h1>
-<p class="ui-secondary">${esc(name)} (${esc(host)}) wants to open your trips: see your photos and stories, and change the trips you may edit. ${ADMIN_ONLY ? "Only admins can connect for now." : "It sees the trips you own or may edit, not ones you can only view."}</p>
+<p class="ui-secondary">${esc(name)} (${esc(host)}) wants to open your trips: see your photos and stories, and change the trips you may edit. ${ADMIN_ONLY ? "Only admins can connect for now." : "Sign in with your Hawalius account (email and password); a login code alone can't connect. It sees the trips you own or may edit, not ones you can only view."}</p>
 </header>
 <form class="hw-form" method="POST" action="/oauth/authorize">
 ${hidden}
-${signedIn ? "" : `<label class="ui-section-label hw-flush" for="email">Your email (if you have a password)</label>
+${signedIn ? "" : `<label class="ui-section-label hw-flush" for="email">Your email</label>
 <input class="ui-input" id="email" name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus>
-<label class="ui-section-label hw-flush" for="code">Your password, or your login code</label>
+<label class="ui-section-label hw-flush" for="code">Your password</label>
 <input class="ui-input" id="code" name="code" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false"${error ? ' aria-describedby="code-error"' : ""}>`}
 ${error ? `<p class="hw-error" id="code-error" role="alert">${esc(error)}</p>` : ""}
 <button class="ui-button ui-button--primary" type="submit" name="allow" value="1">Allow</button>
@@ -152,17 +152,19 @@ const back = (params, extra) => {
 async function identify(env, codes, typed, paused = false) {
   if (!typed) return null;
   if (String(env.ADMIN_CODE || "").length >= MIN_ADMIN_CODE && sameText(typed, normalise(env.ADMIN_CODE))) return { who: "admin", code_hash: await adminHash(env) };
-  if (paused) return null;
-  const c = codes && (await codes.byHash(await hashCode(env.SESSION_SECRET, typed)));
-  if (!c || !c.active || c.shared || (ADMIN_ONLY && !isAdminCode(c))) return null;
-  return { who: c.id, code_hash: c.code_hash };
+  // A login code alone no longer connects:
+  // people connect with their email and password.
+  return null;
 }
 
 // Email and password (worker/gate/passwords.js), for people who have one.
+// { locked: true } once the account has seen too many wrong passwords (passwordLocked in gate.js); { wrong: id } for
+// a wrong password on a real account, so the try is counted against it.
 async function identifyByPassword(codes, email, password) {
   const c = codes && (await codes.byEmail(String(email || "").trim().toLowerCase()));
   if (!c || !c.active || c.shared || !c.password_hash || (ADMIN_ONLY && !isAdminCode(c))) return null;
-  return (await checkPassword(String(password || ""), c.password_hash)) ? { who: c.id, code_hash: c.code_hash } : null;
+  if (await passwordLocked(codes, c.id)) return { locked: true, account: c.id };
+  return (await checkPassword(String(password || ""), c.password_hash)) ? { who: c.id, code_hash: c.code_hash } : { wrong: c.id };
 }
 
 async function sessionIdentity(request, env, codes) {
@@ -170,7 +172,8 @@ async function sessionIdentity(request, env, codes) {
   if (!s) return null;
   if (s.who === "admin") return { who: "admin", code_hash: await adminHash(env) };
   const c = s.row;
-  if (!c || !c.active || c.shared || (ADMIN_ONLY && !isAdminCode(c))) return null; // not an admin: ask for an admin's code instead
+  // Signed in with a code but no password yet (a Viewer): they need an account to connect.
+  if (!c || !c.active || c.shared || !c.password_hash || (ADMIN_ONLY && !isAdminCode(c))) return null;
   return { who: c.id, code_hash: c.code_hash };
 }
 
@@ -196,8 +199,10 @@ async function authorize(request, env, store, codes, url) {
     const paused = !raw.email && (await codesPaused(codes));
     id = raw.email ? await identifyByPassword(codes, raw.email, raw.code) : await identify(env, codes, normalise(raw.code), paused);
     if (!id && paused) { await logTry(env, codes, request, "limited"); return consentPage({ client, params, signedIn: false, error: PAUSED }, 429); }
-    if (!id) await logTry(env, codes, request, "wrong");
-    if (!id) return consentPage({ client, params, signedIn: false, error: ADMIN_ONLY ? "That isn't an admin's code. Only admins can connect for now." : "That didn't work. Check it and try again." }, 401);
+    if (id?.locked) { await logTry(env, codes, request, "limited", id.account); return consentPage({ client, params, signedIn: false, error: LOCKED }, 429); }
+    if (id?.wrong) { await logTry(env, codes, request, "wrong", id.wrong); id = null; }
+    else if (!id) await logTry(env, codes, request, "wrong");
+    if (!id) return consentPage({ client, params, signedIn: false, error: ADMIN_ONLY ? "That isn't an admin's code. Only admins can connect for now." : "That email and password don't match. A login code alone can't connect: sign in to Hawalius with it first and set a password." }, 401);
     if (id.who !== "admin") await codes.touch(id.who, Date.now());
   }
   const code = `hwa_${random(32)}`;
@@ -270,7 +275,7 @@ export async function bearerUser(request, env, deps = {}) {
   if (!(await stillGood(env, codes, g))) return null;
   if (g.who === "admin") return { id: "admin", name: "Admin", admin: true };
   const c = await codes.get(g.who);
-  return { id: c.id, name: c.name || c.email || "", admin: isAdminCode(c) };
+  return { id: c.person || c.id, code: c.id, name: c.name || c.email || "", admin: isAdminCode(c) };
 }
 
 export const resourceMetadata = (origin) => ({

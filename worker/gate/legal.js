@@ -9,7 +9,7 @@
 //   SITE_LAW        whose law governs the terms (default "England and Wales")
 //   SITE_HOSTING    one or two sentences on where data is kept, such as "Hawalius runs on Cloudflare; photos are
 //                   stored in the EU."
-import { doc, esc } from "./pages.js";
+import { doc, esc, scene } from "./pages.js";
 
 export const TERMS_VERSION = "1";
 const UPDATED = "16 December 2026";
@@ -24,12 +24,41 @@ const site = (env = {}) => {
   };
 };
 
-const page = (title, body) => doc(`${title} · Hawalius`, `<nav class="ui-navbar"><div><a class="ui-button ui-button--text" href="/">‹ Hawalius</a></div><div></div><div></div></nav>
-<main class="ui-page hw-page hw-legal">
-<header class="ui-page-head"><h1 class="ui-large-title">${esc(title)}</h1><p class="ui-summary">Last updated ${UPDATED} · version ${TERMS_VERSION}</p></header>
-${body}
-<p class="ui-footnote ui-tertiary hw-mt"><a href="/terms">Terms</a> · <a href="/privacy">Privacy Policy</a></p>
-</main>`);
+// The page around either text. The wording below is left exactly as written: this only splits it at its headings, so
+// each section gets an address (/terms#your-content) and the page can list them ("On this page").
+const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const PAGES = [["/terms", "Terms"], ["/privacy", "Privacy Policy"]];
+
+function page(title, body, env) {
+  const { company: COMPANY } = site(env), CONTACT = esc(String(env?.SITE_CONTACT || "").trim());
+  const [intro, ...rest] = body.split(/<h2 class="ui-title">(.*?)<\/h2>/);
+  const sections = [];
+  for (let i = 0; i < rest.length; i += 2) sections.push({ id: slug(rest[i]), title: rest[i], html: rest[i + 1].trim() });
+  const links = sections.map((s) => `<li><a href="#${s.id}">${s.title}</a></li>`).join("");
+  const other = PAGES.find(([, t]) => t !== title);
+  return doc(`${title} · Hawalius`, `<nav class="ui-navbar hw-legal-bar">
+<div><a class="hw-wordmark" href="/"><picture><source srcset="/_gate/logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="/_gate/logo.svg" width="28" height="28" alt=""></picture><span>Hawalius</span></a></div>
+<div></div>
+<div><span class="ui-segmented">${PAGES.map(([href, t]) => `<a href="${href}"${t === title ? ' aria-current="page"' : ""}>${t}</a>`).join("")}</span></div>
+</nav>
+<header class="hw-legal-hero">${scene(false)}
+<div class="hw-legal-hero-in"><h1 class="ui-large-title">${esc(title)}</h1><p><span>Last updated ${UPDATED}</span> · <span>version ${TERMS_VERSION}</span></p></div>
+</header>
+<div class="hw-legal-wrap">
+<nav class="hw-toc" aria-label="On this page"><p class="ui-section-label">On this page</p><ol>${links}</ol></nav>
+<main class="hw-legal">
+<div class="hw-legal-intro">${intro.trim()}</div>
+<details class="ui-group hw-toc-phone"><summary>On this page</summary><ol>${links}</ol></details>
+${sections.map((s) => `<section id="${s.id}"><h2 class="ui-title">${s.title}</h2>
+${s.html}</section>`).join("\n")}
+<ul class="ui-group hw-legal-foot">
+${CONTACT ? `<li><a class="ui-row" href="mailto:${CONTACT}"><span class="ui-row-main"><span class="ui-row-title">${CONTACT}</span><span class="ui-row-meta">Questions about the ${esc(title)}</span></span><span class="ui-row-trail" aria-hidden="true">›</span></a></li>` : ""}
+<li><a class="ui-row" href="${other[0]}"><span class="ui-row-main"><span class="ui-row-title">${other[1]}</span><span class="ui-row-meta">Read next</span></span><span class="ui-row-trail" aria-hidden="true">›</span></a></li>
+</ul>
+<p class="ui-footnote ui-tertiary hw-legal-end">Hawalius is run by ${COMPANY}.</p>
+</main>
+</div>`, 200, { front: true });
+}
 
 export const termsPage = (env) => { const { company: COMPANY, mail, law } = site(env); return page("Terms", `
 <p>Hawalius is a place to keep and share travel memories: trips, stops, stories and photos on a map. It is run by ${COMPANY} ("we", "us"). By using it you agree to these terms. If you don't agree, please don't use it. Questions: ${mail}.</p>
@@ -52,7 +81,7 @@ export const termsPage = (env) => { const { company: COMPANY, mail, law } = site
 <p>If these terms change in a way that matters, we'll ask you to agree again the next time you sign in.</p>
 <h2 class="ui-title">Law</h2>
 <p>These terms are governed by the law of ${law}, and its courts deal with any dispute.</p>
-`); };
+`, env); };
 
 export const privacyPage = (env) => { const { company: COMPANY, mail, hosting } = site(env); return page("Privacy Policy", `
 <p>This explains what Hawalius keeps about you, why, and what you can do about it. Hawalius is run by ${COMPANY}, which is the controller of your personal data. Contact us at ${mail}.</p>
@@ -89,4 +118,4 @@ export const privacyPage = (env) => { const { company: COMPANY, mail, hosting } 
 <p>You can see and change your name on your Account page, and delete your account there. To get a copy of your data (see above), correct your email, object to how we use it or ask anything else about your privacy, email ${mail}. You can also complain to your data protection authority (in the UK, the Information Commissioner's Office, ico.org.uk).</p>
 <h2 class="ui-title">Changes</h2>
 <p>If this policy changes in a way that matters, we'll ask you to agree again the next time you sign in.</p>
-`); };
+`, env); };

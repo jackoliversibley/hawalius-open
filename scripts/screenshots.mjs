@@ -34,10 +34,11 @@ export function looksLikeScreenshot(p) {
 }
 
 // A blank photo: one colour all over, such as a photo taken in a pocket or with the lens covered, all black or all
-// white (Jack, 18 Dec 2026). Read from a photo's fingerprint (scripts/likeness.mjs): its 4 by 4 tone grid and its
+// white. Read from a photo's fingerprint (scripts/likeness.mjs): its 4 by 4 tone grid and its
 // contrast. Flat: the grid's brightest and darkest squares are within 16 levels of each other and the photo has
 // almost no contrast. Dark: nearly black and not much contrast, as a pocket is. A night shot has lights in it, so
-// it has the contrast to stay.
+// it has the contrast to stay. Featureless: no edges at all and little contrast, even with a vignette's bright
+// middle (a finger over the lens, 18 Dec: sharpness 9, contrast 17); nothing else of 4,696 live photos is that soft.
 export function isBlank(p) {
   const v = typeof p?.tone === "string" && /^[0-9a-f]{96}$/i.test(p.tone) ? p.tone.match(/../g).map((c) => parseInt(c, 16)) : null;
   const contrast = p?.quality?.contrast;
@@ -45,8 +46,20 @@ export function isBlank(p) {
   const lum = [];
   for (let i = 0; i < 48; i += 3) lum.push(0.299 * v[i] + 0.587 * v[i + 1] + 0.114 * v[i + 2]);
   const mean = lum.reduce((a, b) => a + b, 0) / 16, spread = Math.max(...lum) - Math.min(...lum);
-  return (spread <= 16 && contrast <= 12) || (mean < 20 && contrast <= 15);
+  const sharp = p?.quality?.sharpness;
+  return (spread <= 16 && contrast <= 12) || (mean < 20 && contrast <= 15) || (Number.isFinite(sharp) && sharp <= 12 && contrast <= 25);
 }
+
+// A finger over part of the lens: at least FINGER_MIN % of the photo is a soft, skin-coloured patch at its edge
+// (photo.finger, from scripts/likeness.mjs fingerArea). A finger over all of it is blank (isBlank). On the live
+// trips (18 Dec) the real fingers scored 7 and 33 and nothing else above 1. Only a finger measured by the current
+// rule counts (FINGER_RULE, the same as scripts/likeness.mjs FINGER.rule): the first rule's numbers hid sunsets.
+export const FINGER_MIN = 4;
+export const FINGER_RULE = 2;
+export const isFinger = (p) => Number.isFinite(p?.finger) && p.fingerRule === FINGER_RULE && p.finger >= FINGER_MIN;
+
+// More than `over` numbers (digits) read in the photo: a sign, a receipt, a ticket (photo.digits, from Read numbers).
+export const hasNumbers = (p, over) => over > 0 && Number.isFinite(p?.digits) && p.digits > over;
 
 // Takes a photo's src out of everything in the trip that points at it.
 export function unlink(trip, src) {

@@ -316,7 +316,7 @@ export async function photoBook(trip, photos, getPhoto, opts = {}) {
   };
 
   const coord = (lat, lng) => `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? "S" : "N"}  ${Math.abs(lng).toFixed(2)}° ${lng < 0 ? "W" : "E"}`;
-  const BY = { campervan: "by campervan", car: "by car", drive: "by car", bus: "by bus", train: "by train", ferry: "by ferry", boat: "by boat", flight: "by air", plane: "by air", bike: "by bike", run: "on foot", walk: "on foot" };
+  const BY = { campervan: "by campervan", car: "by car", ev: "by electric car", drive: "by car", bus: "by bus", train: "by train", ferry: "by ferry", boat: "by boat", flight: "by air", plane: "by air", bike: "by bike", run: "on foot", walk: "on foot" };
   const whenOf = (s) => s.date || listOf(s).map((p) => p.taken).filter(Boolean).sort()[0];
   const firstDay = trip.stops.map(whenOf).filter(Boolean).sort()[0];
   const dayNo = (w) => (firstDay && w ? Math.floor((Date.parse(w.slice(0, 10)) - Date.parse(firstDay.slice(0, 10))) / 864e5) + 1 : null);

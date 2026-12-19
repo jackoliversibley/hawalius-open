@@ -30,6 +30,18 @@ export function stopDays(stops, photosOf = () => []) {
     return { from: r.from, to: !r.set && next && next.from > r.to ? next.from : r.to };
   });
 }
+// Every stop shows a date, so for display a stop with no date and no photos takes its days from its
+// neighbours: from the day the stop before it ends to the day the stop after it starts (one day if they meet). Filing
+// photos keeps using stopDays, where such a stop has no days, so nothing is filed to a guess.
+export function fillDays(days) {
+  return days.map((r, i) => {
+    if (r) return r;
+    const before = days.slice(0, i).reverse().find(Boolean), after = days.slice(i + 1).find(Boolean);
+    const from = before?.to || after?.from, to = after?.from || before?.to;
+    return from ? { from, to: to < from ? from : to, guess: true } : null;
+  });
+}
+
 // "2026-12-12/2026-12-13", or "2026-12-12" for one day: the form a stop's "date" takes.
 export const daysText = (r) => (!r ? null : r.from === r.to ? r.from : `${r.from}/${r.to}`);
 

@@ -416,7 +416,10 @@ export function walkPhotos(w, t, s, photos, signals) {
   const byTime = (a, b) => String(a.taken || "").localeCompare(String(b.taken || "")) || String(a.src).localeCompare(String(b.src));
   if (w.photos === "all") return list.slice().sort(byTime);
   const heroes = [t.hero, s.hero, ...(s.places || []).map((q) => q.hero)].filter(Boolean);
-  const ranked = list.slice().sort((a, b) => (heroes.includes(b.src) - heroes.includes(a.src)) || rankOf(b) - rankOf(a) || String(a.src).localeCompare(String(b.src)));
+  // Photos with their own location first, so each can be ringed on the map; ones without only when a
+  // stop hasn't enough. A chosen hero still leads.
+  const geo = (p) => (p.lat != null && p.lng != null ? 1 : 0);
+  const ranked = list.slice().sort((a, b) => (heroes.includes(b.src) - heroes.includes(a.src)) || geo(b) - geo(a) || rankOf(b) - rankOf(a) || String(a.src).localeCompare(String(b.src)));
   const n = w.photos === "hero" ? 1 : Math.max(1, Math.min(10, w.top || 5));
   const out = [];
   const copy = (p) => hasFingerprint(p) && out.some((q) => hasFingerprint(q) && similarity(p, q) >= 0.85);
@@ -451,8 +454,7 @@ export function fitWalk(lists, { length, slot = 3, stopCost = 3 } = {}) {
   const pick = (l, k) => (k >= l.length ? l : Array.from({ length: k }, (_, j) => l[Math.floor(((j + 0.5) * l.length) / k)]));
   return { lists: lists.map((l) => (l.length ? pick(l, Math.max(1, Math.round(l.length * share))) : l)), stretch: 1 };
 }
-// Several songs one after another as one: each beat map shifted by the songs before it (Jack, 18 Dec: "add
-// multiple songs"). maps[] are beat maps (scripts/beats.mjs) or null for a song not analysed (then only its length
+// Several songs one after another as one: each beat map shifted by the songs before it. maps[] are beat maps (scripts/beats.mjs) or null for a song not analysed (then only its length
 // counts, from durations[]).
 export function joinBeats(maps, durations = []) {
   const out = { tempo: 0, beats: [], downbeats: [], phrases: [], loud: { step: 0.5, values: [] }, starts: [] };

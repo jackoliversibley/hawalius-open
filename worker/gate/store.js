@@ -41,6 +41,8 @@ export class D1Store {
   }
   // How many wrong tries the whole site has seen since a time: the brake on guessing login codes (gate.js).
   async wrongSince(since) { return (await this.db.prepare("SELECT COUNT(*) AS n FROM sign_ins WHERE at >= ? AND outcome = 'wrong'").bind(since).first("n")) || 0; }
+  // How many wrong passwords one account has seen since a time: the limit on guessing a password (gate.js).
+  async wrongFor(id, since) { return (await this.db.prepare("SELECT COUNT(*) AS n FROM sign_ins WHERE at >= ? AND outcome = 'wrong' AND code_id = ?").bind(since, id).first("n")) || 0; }
   async signIns(since) {
     await this.db.prepare("DELETE FROM sign_ins WHERE at < ?").bind(Date.now() - KEEP_SIGN_INS).run();
     const { results } = await this.db.prepare("SELECT at, code_id, outcome, net, country FROM sign_ins WHERE at >= ? ORDER BY at DESC LIMIT 50000").bind(since).all();
@@ -119,6 +121,7 @@ export class MemoryStore {
   async supportHistory(tripId) { return (this.support || []).filter((g) => g.trip_id === tripId).slice(0, 10).map((g) => ({ ...g })); }
   async logSignIn(e) { this.events.unshift({ code_id: "", net: "", country: "", ...e }); }
   async wrongSince(since) { return this.events.filter((e) => e.at >= since && e.outcome === "wrong").length; }
+  async wrongFor(id, since) { return this.events.filter((e) => e.at >= since && e.outcome === "wrong" && e.code_id === id).length; }
   async signIns(since) { return this.events.filter((e) => e.at >= since).map((e) => ({ ...e })); }
   async list() {
     return [...this.rows.values()].map((r) => ({ ...r }))

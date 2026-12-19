@@ -33,7 +33,8 @@ function setup(extra = {}) {
     ...extra,
   };
   const deps = { store, origin: async (req) => { seen.origin.push(req); return new Response("origin"); } };
-  const call = (path, init = {}) => handle(new Request(BASE + path, init), env, deps);
+  // As the app asks for them: Login codes, My profile and People come back as the pop-up's contents (X-Hw-Part).
+  const call = (path, init = {}) => { const r = new Request(BASE + path, init); if (!r.headers.has("X-Hw-Part")) r.headers.set("X-Hw-Part", "1"); return handle(r, env, deps); };
   return { store, env, call, seen };
 }
 
@@ -94,9 +95,22 @@ test("a code signs in, opens the app, and is that person's user id", async () =>
   assert.equal(await app.text(), "asset");
   assert.equal(app.headers.get("Cache-Control"), "private, no-cache");
   const me = await (await call("/api/me", { headers: { Cookie: cookie } })).json();
-  assert.deepEqual(me, { user: "v1", name: "Sam", admin: false, shared: false });
+  assert.deepEqual(me, { user: "v1", name: "Sam", email: "", admin: false, shared: false });
   assert.equal((await store.get("v1")).uses, 1);
   assert.deepEqual(seen.assets, ["/"]);
+});
+
+test("twin codes sign in as one account; each keeps its own row", async () => {
+  const { call, store } = setup();
+  await addCode(store, { id: "v1" });
+  await addCode(store, { id: "v2", name: "Sam on the laptop", code: "tui-weka-7310" });
+  store.rows.get("v2").person = "v1"; // migrations/0011: login_codes.person
+  const cookie = cookieOf(await call("/", post({ code: "tui weka 7310" })));
+  const me = await (await call("/api/me", { headers: { Cookie: cookie } })).json();
+  assert.equal(me.user, "v1");
+  assert.equal(me.name, "Sam on the laptop");
+  assert.equal((await store.get("v2")).uses, 1);
+  assert.equal((await store.get("v1")).uses || 0, 0);
 });
 
 test("a wrong or turned-off code is refused", async () => {
@@ -130,7 +144,7 @@ test("the admin code opens Login codes and sees every trip; a user code cannot",
   await addCode(store);
   const admin = cookieOf(await call("/", post({ code: "admin code 12345" })));
   assert.match(await (await call("/admin", { headers: { Cookie: admin } })).text(), /Sam/);
-  assert.deepEqual(await (await call("/api/me", { headers: { Cookie: admin } })).json(), { user: "admin", name: "Admin", admin: true, shared: false });
+  assert.deepEqual(await (await call("/api/me", { headers: { Cookie: admin } })).json(), { user: "admin", name: "Admin", email: "", admin: true, shared: false });
   const user = cookieOf(await call("/", post({ code: "kiwi-otter-4821" })));
   assert.equal((await call("/admin", { headers: { Cookie: user } })).headers.get("Location"), "/");
   assert.equal((await call("/admin")).headers.get("Location"), "/?next=%2Fadmin");
@@ -138,11 +152,10 @@ test("the admin code opens Login codes and sees every trip; a user code cannot",
   assert.equal((await call("/", post({ code: ADMIN, next: "/admin" }))).headers.get("Location"), "/admin");
 });
 
-test("the Admin box takes the admin code in a password field", async () => {
+test("the sign-in page has no Admin box any more; a host's ADMIN_CODE still works where it is set", async () => {
   const { call } = setup();
   const page = await (await call("/", { headers: html })).text();
-  assert.match(page, /name="admin" type="checkbox"/);
-  assert.match(page, /id="admin_code" name="admin_code" type="password"/);
+  assert.doesNotMatch(page, /name="admin" type="checkbox"|admin_code/);
   const res = await call("/", post({ admin: "1", admin_code: ADMIN, code: "" }));
   assert.equal(res.status, 303);
   const env0 = { SESSION_SECRET: SECRET, ADMIN_CODE: ADMIN };
@@ -276,7 +289,7 @@ test("every answer carries the security headers; the app's pages get a CSP", asy
   const page = await call("/", { headers: { ...html, Cookie: vee } });
   assert.equal(page.headers.get("X-Frame-Options"), "DENY");
   assert.equal(page.headers.get("X-Content-Type-Options"), "nosniff");
-  assert.match(page.headers.get("Content-Security-Policy"), /script-src 'self';.*frame-ancestors 'none'/);
+  assert.match(page.headers.get("Content-Security-Policy"), /script-src 'self' 'wasm-unsafe-eval';.*frame-ancestors 'none'/);
   const login = await call("/", { headers: html });
   assert.match(login.headers.get("Content-Security-Policy"), /default-src 'none'|script-src 'none'|default-src/);
   // Another site can't make changes through the API, even with the cookie.
@@ -474,7 +487,7 @@ test("photo files keep their GPS for collaborators; viewers and shared links get
   const kit = await as("moss-fern-5555"), mum = await as("harbour-lantern-77");
   const near = (a, b) => a.every((x, i) => Math.abs(x - b[i]) < 1e-6);
   // The browser keeps its own copy: a day for the trip's people, ten minutes for a viewer. Never a shared cache.
-  assert.match((await call("/photos/sams-walk/a.jpg", { headers: { Cookie: kit } })).headers.get("cache-control"), /^private, max-age=86400\b/);
+  assert.match((await call("/photos/sams-walk/a.jpg", { headers: { Cookie: kit } })).headers.get("cache-control"), /^private, max-age=2592000, immutable$/);
   assert.equal((await call("/photos/sams-walk/a.jpg", { headers: { Cookie: mum } })).headers.get("cache-control"), "private, max-age=600");
   assert.ok(near(await gps(await call("/photos/sams-walk/a.jpg", { headers: { Cookie: kit } })), [-41.27123, 173.28346]));
   assert.ok(near(await gps(await call("/photos/sams-walk/a.jpg", { headers: { Cookie: mum } })), [-41.271, 173.2835]));
@@ -832,10 +845,11 @@ test("countries visited are each person's own, saved from the globe", async () =
   assert.deepEqual(await (await call("/api/me/countries", { headers: { Cookie: sam } })).json(), { add: [], remove: [] });
   const put = await call("/api/me/countries", { method: "PUT", headers: { Cookie: sam, ...json }, body: JSON.stringify({ add: ["Japan", "Japan", 5, "South Korea"], remove: ["France"], years: { Japan: 2019, "South Korea": "2019", Peru: 1066 }, extra: 1 }) });
   assert.equal(put.status, 200);
-  assert.deepEqual(await (await call("/api/me/countries", { headers: { Cookie: sam } })).json(), { add: ["Japan", "South Korea"], remove: ["France"], years: { Japan: [2019] }, skip: {} });
+  assert.deepEqual(await (await call("/api/me/countries", { headers: { Cookie: sam } })).json(), { add: ["Japan", "South Korea"], remove: ["France"], years: { Japan: [2019] }, skip: {}, home: {}, onTrips: [] });
   // Every year a country was visited: years typed by hand, and trip years taken off (skip).
-  const many = await call("/api/me/countries", { method: "PUT", headers: { Cookie: sam, ...json }, body: JSON.stringify({ add: ["Japan"], years: { Japan: [2024, 2019, 2019, "2020", 1066] }, skip: { "United States of America": [2015], Peru: [] } }) });
-  assert.deepEqual(await many.json(), { add: ["Japan"], remove: [], years: { Japan: [2019, 2024] }, skip: { "United States of America": [2015] } });
+  const many = await call("/api/me/countries", { method: "PUT", headers: { Cookie: sam, ...json }, body: JSON.stringify({ add: ["Japan"], years: { Japan: [2024, 2019, 2019, "2020", 1066] }, skip: { "United States of America": [2015], Peru: [] }, home: { 2015: "United Kingdom", 2021: "Australia", 1066: "England", x: "Peru", 2022: 5 }, onTrips: ["emmas-walk", "emmas-walk", 7] }) });
+  // Home by year: where you lived from that year on.
+  assert.deepEqual(await many.json(), { add: ["Japan"], remove: [], years: { Japan: [2019, 2024] }, skip: { "United States of America": [2015] }, home: { 2015: "United Kingdom", 2021: "Australia" }, onTrips: ["emmas-walk"] });
   assert.ok(kept.has("people/c1/countries.json"));
   assert.equal((await call("/api/me/countries", { headers: {} })).status, 401);
 });
@@ -899,4 +913,96 @@ test("the sign-in page says so when plain http or a proxy would stop sign-in wor
   const res = await at("http://trips.example.com", "/", { ...post({ admin: "1", admin_code: ADMIN }), headers: { Origin: "https://trips.example.com", "Content-Type": "application/x-www-form-urlencoded" } });
   assert.equal(res.status, 400);
   assert.match(await res.text(), /set PUBLIC_URL/);
+});
+
+test("a photo read ahead is only sent once the checks pass, and is let go otherwise", async () => {
+  const { call, store, env } = setup();
+  let cancelled = 0, reads = 0;
+  const rec = { owner: "c1", trip: { id: "sams-walk", title: "Sam's walk", stops: [{ id: "a", name: "A", lat: 1, lng: 2 }] }, photos: [{ src: "photos/sams-walk/a.jpg", stop: "a" }] };
+  env.MEDIA.get = async (key) => {
+    if (key === "trips/sams-walk.json") return { json: async () => structuredClone(rec) };
+    if (key !== "photos/sams-walk/a.jpg") return null;
+    reads++;
+    return { httpEtag: '"e1"', writeHttpMetadata() {}, body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array([0xff, 0xd8, 0xff, 0xd9])); c.close(); }, cancel() { cancelled++; } }) };
+  };
+  await addCode(store);
+  await addCode(store, { id: "c2", name: "Mum", code: "harbour-lantern-77" });
+  const sam = cookieOf(await call("/", post({ code: "kiwi-otter-4821" }))), mum = cookieOf(await call("/", post({ code: "harbour-lantern-77" })));
+  assert.notEqual((await call("/photos/sams-walk/a.jpg")).status, 200); // signed out
+  assert.equal((await call("/photos/sams-walk/a.jpg", { headers: { Cookie: mum } })).status, 404); // not on the trip
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(cancelled, 2);
+  const ok = await call("/photos/sams-walk/a.jpg", { headers: { Cookie: sam } });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.arrayBuffer()).byteLength, 4);
+  assert.equal(reads, 3); // one read each, never a second
+});
+
+test("Login codes, My profile and People open in the app's pop-up, never as pages of their own", async () => {
+  const { call, store } = setup();
+  await addCode(store);
+  const sam = cookieOf(await setPassword(call, cookieOf(await call("/", post({ code: "kiwi-otter-4821" })))));
+  const asPage = { Accept: "text/html", "X-Hw-Part": "0", Cookie: sam };
+  // Opened as a page, it goes to the app, which opens it in the pop-up.
+  const page = await call("/account", { headers: asPage });
+  assert.equal(page.status, 303);
+  assert.equal(page.headers.get("Location"), "/#manage=%2Faccount");
+  // Asked for by the app, it is just the contents, and says where it is.
+  const part = await call("/account", { headers: { Accept: "text/html", Cookie: sam } });
+  assert.equal(part.status, 200);
+  assert.equal(part.headers.get("X-Hw-Path"), "/account");
+  const html = await part.text();
+  assert.match(html, /^<main/);
+  assert.doesNotMatch(html, /<html|<nav/);
+});
+
+
+test("photos read their trip's record once, and again only when it has changed", async () => {
+  const { photoRecord } = await import("../worker/index.js");
+  let etag = '"v1"', bodies = 0;
+  const env = { MEDIA: { get: async (key, opts) => {
+    if (opts?.onlyIf?.etagDoesNotMatch === etag) return { etag }; // unchanged: no body
+    bodies++;
+    return { etag, body: {}, json: async () => ({ owner: "c1", trip: { id: "perf-walk", v: etag } }) };
+  } } };
+  assert.equal((await photoRecord(env, "perf-walk")).trip.v, '"v1"');
+  assert.equal((await photoRecord(env, "perf-walk")).trip.v, '"v1"');
+  assert.equal(bodies, 1);
+  etag = '"v2"';
+  assert.equal((await photoRecord(env, "perf-walk")).trip.v, '"v2"');
+  assert.equal(bodies, 2);
+});
+
+test("a missing image is a 404, never the app's page", async () => {
+  const { env, call, store } = setup();
+  env.ASSETS.fetch = async () => new Response("<!doctype html>", { headers: { "content-type": "text/html" } });
+  await addCode(store);
+  const c = cookieOf(await call("/", post({ code: "kiwi-otter-4821" })));
+  assert.equal((await call("/assets/photos/x/a-thumb.jpg", { headers: { Cookie: c, "Sec-Fetch-Dest": "image" } })).status, 404);
+  // A page still gets the app (or the gate's own answer).
+  assert.notEqual((await call("/somewhere", { headers: { Cookie: c, "Sec-Fetch-Dest": "document", Accept: "text/html" } })).status, 404);
+});
+
+test("ten wrong passwords for one account pause its password for a while, whichever network they come from", async () => {
+  const { PASSWORD_LOCK } = await import("../worker/gate/gate.js");
+  const { call, store } = setup();
+  await addCode(store);
+  await store.update("c1", { name: "Sam", email: "sam@example.com", active: true });
+  await setPassword(call, cookieOf(await call("/", post({ code: "kiwi-otter-4821" }))));
+  const now = Date.now();
+  // Wrong tries from many networks, so the per-network limit never bites.
+  for (let i = 0; i < PASSWORD_LOCK.wrong - 1; i++) await store.logSignIn({ at: now - 1000, code_id: "c1", outcome: "wrong", net: `n${i}` });
+  const wrong = await call("/", post({ email: "sam@example.com", password: "not the password" }));
+  assert.equal(wrong.status, 401);
+  assert.equal((await store.signIns(0))[0].code_id, "c1", "a wrong password is counted against the account");
+  // Now even the right password waits.
+  const locked = await call("/", post({ email: "sam@example.com", password: PW }));
+  assert.equal(locked.status, 429);
+  assert.match(await locked.text(), /Too many wrong passwords/);
+  // Someone else's account is untouched, and an unknown email is counted against nobody.
+  await call("/", post({ email: "nobody@example.com", password: "whatever it is" }));
+  assert.equal((await store.signIns(0))[0].code_id, "");
+  // Once the tries are older than the window, the password works again.
+  for (const e of store.events) e.at = now - (PASSWORD_LOCK.minutes + 1) * 60000;
+  assert.equal((await call("/", post({ email: "sam@example.com", password: PW }))).status, 303);
 });

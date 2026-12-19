@@ -20,7 +20,8 @@ export const HTML_HEADERS = {
 // other people to offer them its source: set SOURCE_URL to your own copy's address if you change the code.
 export const SOURCE = { url: 'https://github.com/jackoliversibley/hawalius-open' };
 
-export function doc(title, body, status = 200) {
+// front: the sign-in, welcome, Terms and Privacy pages, which also load front.css (their space scene and layout).
+export function doc(title, body, status = 200, { front = false } = {}) {
   const html = `<!DOCTYPE html>
 <html lang="en-GB">
 <head>
@@ -30,9 +31,10 @@ export function doc(title, body, status = 200) {
 <meta name="color-scheme" content="light dark">
 <title>${esc(title)}</title>
 <link rel="icon" href="/_gate/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/_gate/apple-touch-icon.png">
 <link rel="stylesheet" href="/_gate/fonts.css">
 <link rel="stylesheet" href="/_gate/ui.css">
-<link rel="stylesheet" href="/_gate/gate.css">
+<link rel="stylesheet" href="/_gate/gate.css">${front ? '\n<link rel="stylesheet" href="/_gate/front.css">' : ''}
 </head>
 <body>
 ${body}
@@ -43,11 +45,21 @@ ${body}
 
 /* ---------- the front page ---------- */
 
+// The scene beside the sign-in and welcome forms (above them on a phone): the planet from the icon at first light,
+// with a route drawn across it. A picture of the night sky, so it is the same in light and dark.
+export const scene = (words = true) => `<img class="hw-scene-art" src="/_gate/scene.svg" alt="" width="1200" height="1200">${words ? `
+<p class="hw-scene-mark"><img src="/_gate/logo-dark.svg" width="32" height="32" alt=""><span>Hawalius</span></p>
+<div class="hw-scene-words"><p class="hw-scene-line">Your travels on Earth, so far.</p><p class="hw-scene-sub">Trips, stops, stories and photos, on one globe.</p></div>` : ''}`;
+const front = (inner) => `<div class="hw-front">
+<aside class="hw-scene">${scene()}</aside>
+<main class="hw-front-main"><div class="hw-narrow">
+${inner}
+</div></main>
+</div>`;
+
 // notice: something about the site itself that stops sign-in working (plain http, a proxy not set up), shown first.
 export function loginPage({ error = '', next = '', email = '', notice = '' } = {}, status = 200) {
-  return doc('Sign in · Hawalius', `<main class="hw-narrow">
-<header class="ui-page-head">
-<p class="hw-wordmark"><picture><source srcset="/_gate/logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="/_gate/logo.svg" width="28" height="28" alt=""></picture><span>Hawalius</span></p>
+  return doc('Sign in · Hawalius', front(`<header class="ui-page-head">
 <h1 class="ui-large-title">Sign in</h1>
 ${notice ? `<p class="hw-error hw-mt" role="alert">${esc(notice)}</p>` : ''}
 </header>
@@ -60,24 +72,20 @@ ${next ? `<input type="hidden" name="next" value="${esc(next)}">` : ''}
 ${error && email ? `<p class="hw-error" role="alert">${esc(error)}</p>` : ''}
 <button class="ui-button ui-button--primary" type="submit">Sign in</button>
 </form>
-<h2 class="ui-section-label hw-mt">Or use a login code</h2>
+<p class="hw-or"><span>or</span></p>
+<section class="hw-code-card">
+<h2 class="ui-headline">Use a login code</h2>
 <form class="hw-form" method="POST" action="/">
 ${next ? `<input type="hidden" name="next" value="${esc(next)}">` : ''}
-<input class="hw-admin-toggle" id="admin" name="admin" type="checkbox" value="1">
 <div class="hw-user-field">
-<label class="ui-section-label hw-flush" for="code">Enter the code you were given</label>
+<label class="ui-section-label hw-flush" for="code">New here? Enter the code you were given</label>
 <input class="ui-input" id="code" name="code" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"${error && !email ? ' aria-describedby="code-error"' : ''}>
 </div>
-<div class="hw-admin-field">
-<label class="ui-section-label hw-flush" for="admin_code">Admin code</label>
-<input class="ui-input" id="admin_code" name="admin_code" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false">
-</div>
-<label class="hw-admin-label" for="admin">Admin</label>
 ${error && !email ? `<p class="hw-error" id="code-error" role="alert">${esc(error)}</p>` : ''}
 <button class="ui-button" type="submit">Continue with code</button>
 </form>
-<p class="hw-aside hw-legal-links">By signing in you agree to the <a href="/terms">Terms</a> and the <a href="/privacy">Privacy Policy</a>. Hawalius is open source: <a href="${esc(SOURCE.url)}">source code</a>.</p>
-</main>`, status);
+</section>
+<p class="hw-aside hw-legal-links">By signing in you agree to the <a href="/terms">Terms</a> and the <a href="/privacy">Privacy Policy</a>. Hawalius is open source: <a href="${esc(SOURCE.url)}">source code</a>.</p>`), status, { front: true });
 }
 
 /* ---------- admin ---------- */
@@ -111,12 +119,12 @@ export function adminPage(codes, { notice = '', support = [] } = {}, now = Date.
   const on = codes.filter((c) => c.active).length;
   const rows = codes.map((c) => `<li><a class="ui-row" href="/admin/c/${esc(c.id)}"><span class="ui-row-main"><span class="ui-row-title">${esc(c.name || c.email || 'New person')}</span><span class="ui-row-meta">${esc([c.shared ? 'Shared code' : c.name ? c.email : 'Not signed in yet', c.note, ago(c.last_used_at, now)].filter(Boolean).join(' · '))}</span></span>${c.active ? (c.role === 'admin' ? '<span class="ui-chip">Admin</span>' : c.shared ? '<span class="ui-chip">Shared</span>' : '') + chevron : '<span class="ui-chip">Off</span>'}</a></li>`).join('');
   const summary = codes.length ? `${codes.length} code${codes.length === 1 ? '' : 's'} · ${on} on` : 'No codes yet';
-  return doc('Login codes · Hawalius', `${navbar(back('/', 'Trips'))}
+  return doc('Login codes · Hawalius', `${navbar(back('/', 'Globe'))}
 <main class="ui-page hw-page">
 <header class="ui-page-head"><h1 class="ui-large-title">Login codes</h1><p class="ui-summary">${summary}</p></header>
 ${notice ? `<p class="ui-secondary hw-mb" role="status">${esc(notice)}</p>` : ''}
 <section class="ui-section"><ul class="ui-group">
-<li><a class="ui-row" href="/admin/new"><span class="ui-row-main"><span class="ui-row-title hw-accent">New login code</span></span></a></li>
+<li><a class="ui-row" href="/admin/new"><span class="ui-row-main"><span class="ui-row-title hw-accent">Add a user</span></span></a></li>
 <li><a class="ui-row" href="/admin/trips"><span class="ui-row-main"><span class="ui-row-title">Trips</span><span class="ui-row-meta">The trips you're on, and any open for support</span></span>${chevron}</a></li>
 <li><a class="ui-row" href="/admin/sign-ins"><span class="ui-row-main"><span class="ui-row-title">Sign-ins</span><span class="ui-row-meta">How many, from how many networks and countries</span></span>${chevron}</a></li>
 ${rows}
@@ -157,9 +165,9 @@ ${hidden ? `<p class="ui-footnote ui-tertiary">${plural(hidden, 'other trip')} $
 }
 
 export function newCodePage({ email = '', name = '', role = 'user', code = '', note = '', shared = false, risks = false, error = '' } = {}, status = 200) {
-  return doc('Add someone · Hawalius', `${navbar(back('/admin', 'Login codes'))}
+  return doc('Add a user · Hawalius', `${navbar(back('/admin', 'Login codes'))}
 <main class="ui-page hw-page">
-<header class="ui-page-head"><h1 class="ui-large-title">Add someone</h1><p class="ui-summary">Just their email. They choose their own name when they first sign in. Their login code is shown once, after you add them. To send one code to lots of people, make a shared code instead.</p></header>
+<header class="ui-page-head"><h1 class="ui-large-title">Add a user</h1><p class="ui-summary">Just their email. They choose their own name when they first sign in. Their login code is shown once, after you add them. To send one code to lots of people, make a shared code instead.</p></header>
 <form method="POST" action="/admin/new">
 ${error ? `<p class="hw-error hw-mb" role="alert">${esc(error)}</p>` : ''}
 <section class="ui-section"><div class="ui-group">
@@ -252,7 +260,7 @@ export function tripPeoplePage(trip, people, { builtIn = false, support = null, 
   const reveal = revealed ? `<section class="ui-section"><h2 class="ui-section-label">Login code for ${esc(revealed.email)}</h2><div class="ui-group hw-reveal" role="status">
 <p class="hw-code">${esc(revealed.code)}</p>
 <p class="ui-footnote ui-secondary">Copy it now: it won't be shown again. They sign in with it on this site and choose their name.</p></div></section>` : '';
-  return doc(`People · ${trip.title}`, `${navbar(back('/', 'Trips'))}
+  return doc(`People · ${trip.title}`, `${navbar(back('/', 'Globe'))}
 <main class="ui-page hw-page">
 <header class="ui-page-head"><h1 class="ui-large-title">${esc(trip.title)}</h1><p class="ui-summary">Who can see and change this trip</p></header>
 ${reveal}
@@ -292,9 +300,7 @@ export function welcomePage(user, { error = '', name = '' } = {}, status = 200) 
 <label class="ui-section-label hw-flush" for="password2">Password again</label>
 <input class="ui-input" id="password2" name="password2" type="password" required minlength="12" maxlength="200" autocomplete="new-password">
 <p class="ui-footnote ui-tertiary">At least 12 characters: a few words together is easy to remember and hard to guess. From now on you sign in with ${esc(user.email || 'your email')} and this password, and your code stops working.</p>` : '';
-  return doc(`${title} · Hawalius`, `<main class="hw-narrow">
-<header class="ui-page-head">
-<p class="hw-wordmark"><picture><source srcset="/_gate/logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="/_gate/logo.svg" width="28" height="28" alt=""></picture><span>Hawalius</span></p>
+  return doc(`${title} · Hawalius`, front(`<header class="ui-page-head">
 <h1 class="ui-large-title">${esc(title)}</h1>
 <p class="ui-summary">${intro}</p>
 </header>
@@ -306,12 +312,11 @@ ${user.email ? `<input type="hidden" name="username" value="${esc(user.email)}" 
 ${pwFields}
 ${agreed ? '' : `<label class="hw-agree"><input type="checkbox" name="agree" value="1" required><span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and the <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>`}
 <button class="ui-button ui-button--primary" type="submit">${!user.named ? 'Create my account' : agreed ? 'Save password' : 'Agree and continue'}</button>
-</form>
-</main>`, status);
+</form>`), status, { front: true });
 }
 
 export function accountPage(user, { error = '', notice = '', pwError = '', plan = { passed: [], deleted: [] } } = {}, status = 200) {
-  return doc('Account · Hawalius', `${navbar(back('/', 'Trips'))}
+  return doc('My profile · Hawalius', `${navbar(back('/', 'Globe'))}
 <main class="ui-page hw-page">
 <header class="ui-page-head"><h1 class="ui-large-title">${esc(user.name)}</h1>${user.email ? `<p class="ui-summary">${esc(user.email)}</p>` : ''}</header>
 ${notice ? `<p class="ui-secondary hw-mb" role="status">${esc(notice)}</p>` : ''}

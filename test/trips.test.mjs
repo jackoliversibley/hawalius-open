@@ -66,3 +66,10 @@ test("rotate is a quarter turn", () => {
   assert.deepEqual(validate(t(90)), []);
   assert.equal(validate(t(45)).length, 1);
 });
+
+test("a stop's layover is true or left out", () => {
+  const trip = (layover) => ({ id: "x", title: "X", stops: [{ id: "a", name: "A", lat: 1, lng: 2, layover }] });
+  assert.deepEqual(validate(trip(true)), []);
+  assert.deepEqual(validate(trip(undefined)), []);
+  assert.equal(validate(trip("yes")).length, 1);
+});

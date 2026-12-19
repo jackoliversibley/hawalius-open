@@ -85,7 +85,7 @@ function render() {
   TM.music.picker(panel().querySelector("[data-music]"), f.music, (m) => { f.music = m; estimate(); }, { auto: true, multi: true });
   estimate();
 }
-// The estimate under How long (Jack, 18 Dec): how long it runs with these settings, against the music's length.
+// The estimate under How long: how long it runs with these settings, against the music's length.
 async function estimate() {
   const host = panel().querySelector(".tm-walk-est");
   if (!host || !w?.form) return;
@@ -101,7 +101,7 @@ async function estimate() {
     f.lengthOk = true;
     return;
   }
-  // A set length (or the music's): say what has to change to fit, and ask first (Jack, 18 Dec).
+  // A set length (or the music's): say what has to change to fit, and ask first.
   const want = plan.length, off = Math.abs(free.length - want) / Math.max(1, want);
   if (off < 0.1) { f.lengthOk = true; host.innerHTML = esc(`About ${m(want)}, which these settings already fit · ${free.photos} photos${music ? " · " + music : ""}.`); return; }
   const change = plan.photos < free.photos ? `show ${plan.photos} of the ${free.photos} photos (the best at each stop)` : `keep each photo up about ${Math.round(plan.fit.stretch * 10) / 10} times longer`;
@@ -244,7 +244,9 @@ async function play(t, x, signals = null) {
   let turn = 0;
   for (const [n, [s, i]] of stops.entries()) {
     const list = lists[n];
-    if (!list.length && x.photos !== "hero" && !along.has(s.id)) continue;
+    // A stop with nothing to show is still travelled through when the journey is drawn, so the route is whole from
+    // the trip's start (the flight from home) to the end; otherwise it's skipped.
+    if (!list.length && x.photos !== "hero" && !along.has(s.id)) { if (x.journey === "draw") items.push({ map: i }); continue; }
     // Beside the map, stops take turns: photos on the right, then the left.
     const side = turn++ % 2 ? "left" : "right";
     // The corner the journey leaves free: a route running up to the right leaves the top left, else the top right.
@@ -254,13 +256,36 @@ async function play(t, x, signals = null) {
       const text = (typeof sectionsOf === "function" ? sectionsOf(t) : []).map((sec) => { const v = typeof sectionText === "function" ? sectionText(s, sec) : ""; return Array.isArray(v) ? v.map((y) => (typeof y === "string" ? y : y.text)).join(" ") : v; }).find((v) => v && v.trim()) || "";
       items.push({ side, card: { title: s.name, ...(text ? { sub: text.length > 120 ? text.slice(0, 117).trim() + "…" : text } : {}) } });
     }
-    for (const p of list) items.push({ src: p.src, thumb: p.thumb, w: p.w, h: p.h, taken: p.taken, stop: s.id, label: labelOf(p, s), hero: p.src === s.hero, side });
+    // Two photos on one slide: photos taken close together come next to each other, so a pair is
+    // usually one spot the map closes in on; a pair taken further apart makes the map pull out to ring both.
+    const near = (p) => (p.lat != null ? `${Math.round(p.lat * 200)},${Math.round(p.lng * 200)}` : p.at ? `at:${p.at}` : `one:${p.src}`);
+    // Same-spot photos next to each other, in the order their spots first come.
+    const order = [...new Set(list.map(near))];
+    const sorted = order.flatMap((k) => list.filter((p) => near(p) === k));
+    for (const p of sorted) items.push({ src: p.src, thumb: p.thumb, w: p.w, h: p.h, taken: p.taken, stop: s.id, label: labelOf(p, s), hero: p.src === s.hero, side });
   }
   if (!items.length) return;
+  // Always from the start, whichever stop is on screen: it opens on the whole trip, then travels to
+  // the first stop.
+  items.unshift({ map: -1 });
   close();
+  // Fetch the map for every view it will show first: the whole
+  // trip, each journey and stop, and where each photo was taken, close up.
+  const views = [{ overview: true }], seenSpot = new Set();
+  for (const it of items) {
+    if (it.map >= 0) views.push({ legs: it.map }, { stop: it.map });
+    else if (it.src) { const ph = TM.stopPhotos(t.stops.find((s) => s.id === it.stop) || {}).find((q) => q.src === it.src), at = ph && TM.spotOf(ph); if (at) { const k = `${at[0].toFixed(3)},${at[1].toFixed(3)}`; if (!seenSpot.has(k)) { seenSpot.add(k); views.push({ bounds: [at], zoom: 16 }); } } }
+  }
+  const note = document.createElement("div");
+  note.className = "tm-walk-loading tm-loading ui-footnote";
+  note.setAttribute("role", "status");
+  note.textContent = "Getting the map ready…";
+  document.body.append(note);
+  await TM.preloadViews(views, (n, all) => { note.textContent = `Getting the map ready… ${Math.round((n / all) * 100)}%`; });
+  note.remove();
   document.documentElement.classList.add("tm-walking");
-  let at = TM.current().idx;
-  const from = at;
+  const from = TM.current().idx;
+  let at = -1;
   const srcs = plan.chosen.map((m) => TM.music.url(m, { trip: t.id }));
   player = window.ShowPlayer.play({
     title: x.name, items, music: srcs.length ? { src: srcs[0], srcs, starts: beats?.starts, beats: loop ? null : beats } : null, loop,

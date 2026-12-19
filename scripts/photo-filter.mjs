@@ -5,7 +5,7 @@
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const rankOf = (p) => p?.best ?? p?.score ?? -1;
 
-// "On the way" or "at the stop" (Jack, 18 Dec): a photo with its own GPS, well away from both ends of a journey and
+// "On the way" or "at the stop": a photo with its own GPS, well away from both ends of a journey and
 // close to the line between them, was taken on the way to the stop rather than at it. Shared: walkthroughs play these
 // while the vehicle travels (src/walk.js), and the trip view can use waysOf (app.js TM.onTheWay).
 export function onTheWay(photos, from, to) {
@@ -71,8 +71,9 @@ export function peopleCounts(entries, signals) {
 // (p1, p2, ...) is one person by id, since the Mac gives the same person the same id on every trip; if any trip names
 // that id, they join the person of that name. Someone added by hand (n1, n2, ...) belongs to their own trip only.
 // Keys: "@<name>" for a named person, "#<id>" for an unnamed one, "#<trip>/<id>" for an unnamed one added by hand.
-// Each person: { key, name, members: [{ trip, id, face, photos, dismissed }], photos, face: { trip, id } or null,
-// named, made, dismissed (every part of them dismissed), suggested (unnamed, and in at least a trip's min photos) }.
+// Each person: { key, name, members: [{ trip, id, face, cover, photos, dismissed }], photos, face: { trip, id } or null,
+// cover: { trip, src, thumb, x, y } or null (a photo chosen to show them),
+// named, made, dismissed (every part of them dismissed), suggested (unnamed, and in at least min photos across the trips) }.
 export const byHand = (id) => /^n\d+$/.test(id);
 export function crowd(signals) {
   const nameOfId = new Map();
@@ -86,7 +87,7 @@ export function crowd(signals) {
       keyOf.set(`${trip}|${q.id}`, key);
       if (!people.has(key)) people.set(key, { key, name, members: [], photos: 0, face: null, named: !!name, made: false });
       const x = people.get(key);
-      x.members.push({ trip, id: q.id, face: q.face || null, ...(q.born ? { born: q.born } : {}), photos: q.photos || 0, dismissed: !!q.dismissed, min: sig.min || 3 });
+      x.members.push({ trip, id: q.id, face: q.face || null, ...(q.cover ? { cover: q.cover } : {}), ...(q.born ? { born: q.born } : {}), photos: q.photos || 0, dismissed: !!q.dismissed, min: sig.min || 3 });
       x.photos += q.photos || 0;
       if (made.has(q.id)) x.made = true;
     }
@@ -94,10 +95,13 @@ export function crowd(signals) {
   const list = [...people.values()].map((x) => {
     const pic = [...x.members].sort((a, b) => !!b.face - !!a.face || b.photos - a.photos).find((m) => m.face);
     const dismissed = x.members.every((m) => m.dismissed);
+    // A photo chosen to show them wins over the face the Mac picked.
+    const cover = x.members.find((m) => m.cover);
     const live = x.members.filter((m) => !m.dismissed);
-    return { ...x, born: x.members.find((m) => m.born)?.born || null, face: pic ? { trip: pic.trip, id: pic.face } : null, dismissed,
+    return { ...x, born: x.members.find((m) => m.born)?.born || null, face: pic ? { trip: pic.trip, id: pic.face } : null, cover: cover ? { trip: cover.trip, ...cover.cover } : null, dismissed,
       photos: live.length ? live.reduce((n, m) => n + m.photos, 0) : x.photos,
-      suggested: !dismissed && !x.named && !x.made && live.some((m) => m.photos >= m.min) };
+      // Counted across every trip they're in, so someone in 2 photos on each of three trips is suggested at 3.
+      suggested: !dismissed && !x.named && !x.made && live.length > 0 && live.reduce((n, m) => n + m.photos, 0) >= Math.min(...live.map((m) => m.min)) };
   }).sort((a, b) => b.photos - a.photos || (a.name || "~").localeCompare(b.name || "~") || a.key.localeCompare(b.key));
   return { list, keyOf: (trip, id) => keyOf.get(`${trip}|${id}`) || (byHand(id) ? `#${trip}/${id}` : `#${id}`), get: (key) => list.find((x) => x.key === key) || null };
 }

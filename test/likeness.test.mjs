@@ -113,6 +113,28 @@ test("the regular run fingerprints saved trips' photos, and never overwrites a s
   assert.deepEqual(out, { photos: 1, trips: 1, left: 0 });
 });
 
+test("the regular run measures a finger again when the rule has changed, and doesn't hide the photo for it", async () => {
+  const { backfill } = await import("../worker/likeness.js");
+  const { FINGER } = await import("../scripts/likeness.mjs");
+  const s = scene();
+  const thumb = new Uint8Array(jpeg.encode({ data: Buffer.from(s.px), width: s.w, height: s.h }, 85).data);
+  const m = new Map([["photos/t/a-thumb.jpg", thumb]]);
+  const old = { src: "photos/t/a.jpg", thumb: "photos/t/a-thumb.jpg", stop: "s", ...fp(s), score: 61, finger: 30 };
+  delete old.fingerRule;
+  m.set("trips/t.json", JSON.stringify({ owner: "u", trip: { id: "t", title: "T", stops: [{ id: "s", name: "S", lat: 0, lng: 0 }] }, photos: [old] }));
+  const MEDIA = {
+    get: async (k) => (m.has(k) ? { etag: "e", json: async () => JSON.parse(m.get(k)), arrayBuffer: async () => m.get(k).buffer } : null),
+    put: async (k, v) => { m.set(k, v); return {}; },
+    list: async ({ prefix }) => ({ objects: [...m.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }),
+  };
+  await backfill({ MEDIA });
+  const p = JSON.parse(m.get("trips/t.json")).photos[0];
+  assert.equal(p.fingerRule, FINGER.rule);
+  assert.equal(p.finger, 0);
+  assert.equal(p.score, 61, "the rest of the fingerprint stays");
+  assert.equal(p.hidden, undefined);
+});
+
 test("a similarity level of your own: every photo in a group is at least that alike to every other", async () => {
   const { similarity: sim } = await import("../scripts/likeness.mjs");
   const p = (src, s) => ({ p: { src, ...fp(s) }, stop: "x" });
@@ -123,4 +145,16 @@ test("a similarity level of your own: every photo in a group is at least that al
   const loose = groups(items, 0.8).flat().length, tight = groups(items, 0.97).flat().length;
   assert.ok(loose >= tight && loose >= 3, `${loose} at 0.8, ${tight} at 0.97`);
   assert.deepEqual(groups(items, 0.2).map((g) => g.length), groups(items, 0.5).map((g) => g.length), "never looser than 0.5");
+});
+
+test("twins finds each photo's closest copy in the trip, preferring one with a location", async () => {
+  const { twins, similarity: sim } = await import("../scripts/likeness.mjs");
+  const a = { src: "a.jpg", ...fp(scene()) }, copy = { src: "copy.jpg", ...fp(scene({ light: 0.98 })) };
+  const located = { src: "z.jpg", lat: 1, lng: 2, ...fp(scene()) }, other = { src: "o.jpg", ...fp(scene({ seed: 3, hue: 60, dx: 90 })) };
+  const t = twins([other, copy, a, located], 0.85);
+  assert.equal(t.get(a).p, located, "a twin with a location wins a tie");
+  assert.equal(t.get(a).similarity, sim(a, located));
+  assert.ok(t.has(copy));
+  assert.equal(t.has(other), false);
+  assert.deepEqual([...twins([a, copy], 0.85).keys()].map((p) => p.src).sort(), ["a.jpg", "copy.jpg"]);
 });

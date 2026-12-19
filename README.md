@@ -26,7 +26,7 @@ cp .env.example .env        # set SESSION_SECRET (openssl rand -base64 32) and A
 npm run build && npm start  # http://localhost:8787
 ```
 
-Sign in by ticking Admin and typing your `ADMIN_CODE`. Then press **+** to make a trip from your photos, and invite
+Sign in by typing your `ADMIN_CODE` in the login code box. Then press **+** to make a trip from your photos, and invite
 people from /admin or from a trip's People page. Node.js 22.5 or newer.
 
 ## Host it
@@ -210,7 +210,7 @@ Photos appear as a swipeable gallery in the stop's panel and as small pins on th
 
 Screenshots come in hidden: the New trip guide and `npm run photos` hide any file named like a screenshot, tagged
 as one by the phone, or a PNG with no camera, so viewers never see it and Edit trip can show it again. So do blank
-photos, one colour all over like one taken in a pocket (`isBlank`, from the photo's fingerprint) ([`scripts/screenshots.mjs`](scripts/screenshots.mjs)).
+photos, one colour all over like one taken in a pocket, or with no edges at all like a finger over the lens (`isBlank`, from the photo's fingerprint and sharpness) ([`scripts/screenshots.mjs`](scripts/screenshots.mjs)).
 
 `photos/` and the web copies in `public/photos/<trip id>/` are git-ignored: photos live in the site's storage, not
 git. Run `npm run upload -- --server` (your own server) or `npm run upload` (Cloudflare R2, after `npx wrangler login`
@@ -237,11 +237,16 @@ Each group is sorted best first: a hero, then the score, then sharpness. Keeping
   the trips in `trips/`; on the site a job every 5 minutes (a cron trigger on Cloudflare, a timer on your own server) fills in any photo without them, 400 at a time (a photo that already has a score keeps it, so the lead photos don't change)
   ([`worker/likeness.js`](worker/likeness.js)), writing only those fields and only if nobody saved the trip meanwhile.
 - **In Edit trip:** Photos, then Similar shows the groups with the best of each marked. The **Alike at least**
-  slider (50% to 99%, 85% to start, remembered on the device) sets how alike every photo in a group must be to every
+  slider (50% to 99%, starting at the trip's [clean-up setting](#automatic-clean-up)) sets how alike every photo in a group must be to every
   other, and the groups change as it moves. Each photo in the lightbox shows its score, its four parts and how alike it
   is to its group's best. Keep best (or Keep 2) hides the
   rest of a group; Keep the best of each does every group, with Undo. Photos still without a score are scored there
   from their thumbnails.
+- **Copies:** in Edit trip's Photos tab, a photo that is 95% or more alike to another in the trip is marked **Copy**,
+  and a photo with no location that is 85% or more alike to another is marked **Look-alike**, "with location" when
+  its twin has one (`twins` in `scripts/likeness.mjs`). Tap the mark to see the two together, then **Use its location**
+  (and its stop, if it is in another) or **Hide this copy**. A cropped copy looks different to the fingerprint, so it
+  isn't found.
 - **From Claude:** `similar_photos` lists the groups (`mode` near or scene, or `min_similarity` from 0.5 to 1 like the
   slider) with their scores and what it would keep, `keep_best` hides the
   rest (all groups or some, `dry_run` first if you like, `also_keep` to spare a favourite), and `score_photos` fills
@@ -274,38 +279,117 @@ faces only go to the trip's admins, for **Edit trip > Best photos**, where they 
 measure counts, bonus points for the people who count (tick their faces) and for favourites, and whether documents and
 screenshots drop down. The best photos re-rank as they move the sliders. Deleting the trip deletes its signals.
 
+### Find faces, in the browser
+
+Faces don't need the Mac. **Photo manager > Tag people > Find faces** looks through every photo of the trips in view
+that nobody has looked at yet, right there in the browser ([`src/faces.js`](src/faces.js),
+[`scripts/face-math.mjs`](scripts/face-math.mjs)), with the same two open models as the Mac script: YuNet finds the
+faces and SFace (8-bit) tells them apart ([`models/faces/`](models/faces/README.md), run by ONNX Runtime Web, MIT;
+about 25 MB, loaded the first time). It first learns each known person's average face, from their face picture and up to 8 photos
+the site says show only them, on any trip you manage. A face within 0.5 of that average is them, with the same id
+(p1, p2, ...), so names and fixes carry on; faces nobody knows that turn up at least 3 times, each within 0.5 of the
+others, become new people (0.6 ran different people of one family together; measured on 144 named faces). Each photo's people and face size are saved to the trip's signals (`PUT /api/trips/<id>/signals/faces`, trip
+admins only), with `f`, how many faces it found, so it isn't looked at again, and a face picture of each new person.
+The 128 numbers for each face are never stored or sent anywhere. About 3 photos a second; Stop keeps what is done.
+The site's CSP allows `'wasm-unsafe-eval'` for this, which lets WebAssembly run and nothing else.
+
 ### People
 
 **Edit trip > Photos > People** (trip admins only) shows everyone found in the trip's photos, most photos first. Open
 someone to give them a name, look through their photos, tick any that aren't them and press **Not them**, or choose
 **Same person as** to merge them with someone else. To tag someone who was missed, tick their photos anywhere in Photos
 and pick them (or **New person**) under **Tag person**. **Add a person** makes someone to tag by hand, so a trip that
-never ran the Mac script can have people too. The lightbox lists who is in each photo.
+never ran the Mac script can have people too. The lightbox lists who is in each photo. In the Photo manager, **Two
+people** is for a "person" who is really two faces close together (a kiss, cheek to cheek): name both, and both are
+tagged in all of that person's photos, which is then dismissed. The Mac script only makes someone new once they turn up
+at two moments at least half an hour apart, so a burst of shots of one odd face doesn't become a person.
 
 People you have named or added are listed first. The rest are **Suggestions**, shown only when they are in at least as
-many photos as the **In at least** slider says (3 to start, kept for the trip). **Dismiss** anyone you don't want to
+many photos as the **In at least** slider says (starting at the trip's Tag people clean-up setting, 3 to begin with). **Dismiss** anyone you don't want to
 tag: they aren't suggested again and don't count towards the best photos. **Dismissed**, at the bottom, lists them, and
 **Bring back** (or naming or tagging them) undoes it.
 
+Typing a name someone else already has asks whether they are the same person (**Yes** merges them) or someone else:
+two people can't share a name, because named people are one person across trips, so **No** asks for a name of
+their own and links to the other person to rename them too.
+
 The fixes are kept apart from what the Mac found, in `signals/<trip id>/edits.json` ([`scripts/faces.mjs`](scripts/faces.mjs)),
-and laid on top of it each time, so running the script again keeps them. The script reads them back too: people merged
+and laid on top of it each time, so running the script again keeps them. The script starts from what the site already
+knows: a face in a photo tagged with just one person shapes that person's average face, and each face is matched to
+the nearest average face (so names and fixes carry over, also when the face model changes). Only the faces left over
+are grouped into new people. It sends everyone found in at least 3 photos; the slider decides who is suggested.
+Photos the app's Find faces has already looked at keep its people. What each photo gave is kept in
+`~/.hawalius-faces/cache`, so running it again takes seconds (`--fresh` looks again). The script reads them back too: people merged
 on the site are merged in its memory, and names given on one trip show on every trip it covers. The best photos follow
 straight away (someone tagged by hand counts as a middling face). Like the faces, names only ever go to the trip's
 admins, never to viewers, shared links or exports.
 
+People you have named also have a photo of their own: tick one of their photos in the Photo manager, press **Use as
+their photo** and tap their face in it (`cover` in [`scripts/faces.mjs`](scripts/faces.mjs)).
+
+### Automatic clean-up
+
+What the site tidies by itself, set once for the whole site in the **Photo manager > Automatic clean-up** (site
+admins), kept in the media store as `settings/cleanup.json` ([`scripts/cleanup.mjs`](scripts/cleanup.mjs)):
+
+- **Hide automatically:** screenshots and one-colour photos (a pocket, a covered lens), as they come in; **A finger
+  over the lens** (off to begin with: it can also catch warm evening light and wood or sand at an edge): a soft, skin-coloured patch at an edge of an otherwise sharp photo, at least 8% of it (`finger`,
+  worked out with the fingerprint, and by the 5-minute cron for older photos without hiding them); **Photos full of
+  numbers**: more than the slider's number of numbers (signs, receipts, tickets), Off to begin with. Numbers are read
+  by **Read numbers** on the same page, in the browser, with PaddleOCR's PP-OCRv4 models (Apache 2.0,
+  [`models/text/`](models/text/README.md), about 15 MB, loaded the first time); only the count is kept (`digits`).
+- **Similar photos:** how alike photos must be to group (the Similar slider starts here), and **Keep only the best
+  automatically** Off, Best 1 or Best 2: from each group of similar photos keep the best 1 or 2 and hide the rest as new
+  photos arrive (the New trip guide and the 5-minute fingerprint cron, for the groups new photos join).
+- **Best photos:** how much each measure counts towards the best photo. **Photos with people in** gives a bonus for
+  faces of anyone found or tagged and not dismissed, bigger faces more; Edit trip > Best photos > **Whose photos get
+  the bonus** narrows it to the people you tick, per trip.
+- **Tag people:** suggest someone once they are in at least this many photos, counted across all the trips shown in
+  the Photo manager (in Edit trip, that trip alone).
+
+Every trip follows these until one of its admins presses **Change from site-wide defaults** (in the Photo manager
+with that trip open, or in Edit trip), which gives the trip its own copy (`cleanup`) to change; **Back to site-wide
+defaults** removes it. A trip that had its own Best photos weights before keeps them as its own settings.
+**Run clean-up now** does the same to the photos already in the trips in view, by each trip's settings: it says what
+it would hide, **See them** shows exactly those photos, and **Hide** hides them, with Undo. Nothing is deleted, heroes
+are never hidden, and a photo someone showed or hid by hand (`"manual": ["hidden"]`, set by Hide and Show again) is
+left as they chose.
+
 ### Photo manager
 
 **Photo manager** (beside Edit on the map, or press P; also on the globe and in Edit trip) shows every photo of one
-trip, a few trips or all the trips you can see. Filter by trip, stop, who is in them (people named in People, matched
+trip, a few trips or all the trips you can see. **Tag people** and **Automatic clean-up** are at the top of its
+sidebar, above the filters. Filter by trip, stop, who is in them (people named in People, matched
 by name across trips), the best of each stop, hidden, no location, not on a stop, dates, and words (places, captions,
 names, dates); group by trip, stop, month, day or person. Tick photos to hide or show them, tag someone, move them to a
 stop or make one a stop's hero, in the trips you may edit. A photo's lightbox has **Show on map** and **Edit trip**.
 **Map** (one trip) or **Globe** (several) takes you back; `#photos` and `#photos/<trip id>` open it directly.
 ## The map
 
-Two views, switched at the top right (or S): **Satellite** (Esri World Imagery with place and road labels) and
-**Map** (plain OpenStreetMap-based tiles, CARTO Positron by day and Dark Matter at night). Change them in
-[`src/config.js`](src/config.js).
+Five map styles, picked from the layers button at the top right (on a phone, the swatches at the foot of the top
+menu), or stepped through with S:
+
+| Style | Look |
+| --- | --- |
+| **Atlas** | Warm paper map with soft hills. The default by day. |
+| **Terrain** | Forests, parks and strong hill shading. |
+| **Clean** | Almost white, so the photos lead. |
+| **Night** | Deep blue-black with faint hills. The default in dark mode. |
+| **Satellite** | Esri World Imagery, with a dark tint over the sea so the joins between captures (haze, sun glare) fade on water. Without WebGL it is the plain imagery. |
+
+Until someone picks a style it is automatic (Atlas, or Night in dark mode); picking the one automatic would show keeps
+it automatic. The choice is remembered per browser (`tm-mode`), and `defaultMode` in [`src/config.js`](src/config.js)
+sets the starting style for a copy of the app.
+
+The four designed maps ([`src/mapstyles.js`](src/mapstyles.js)) recolour the same open OpenStreetMap vector tiles,
+served free by [OpenFreeMap](https://openfreemap.org) (commercial use allowed, no key; it can be self-hosted, for
+example as one PMTiles file), and add shaded relief from the open [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/).
+MapLibre GL draws them underneath Leaflet, which still draws the route, stops and photos; `assets/maplibre.js` loads
+the first time a designed map is shown. To add a style, add an entry to `LOOKS` in `src/mapstyles.js`.
+
+**If you run Hawalius for money:** Esri World Imagery is licensed for personal, non-commercial use only. Buy an Esri
+licence, or switch Satellite to open imagery first by changing `layers.satellite` in [`src/config.js`](src/config.js)
+(Sentinel-2 cloudless 2016, CC BY 4.0, as `npm run imagery` uses, is open, though softer close up).
 
 Where live tiles can't load (offline, or a locked-down preview such as a claude.ai artifact), the app falls back to:
 - a built-in map from Natural Earth (`npm run basemap`): coastlines, built-up areas, towns, roads, rail and airports;
@@ -383,7 +467,7 @@ then sets the same `hw_session` cookie. Codes keep working, so people without Go
 
 ## Saved, music and walkthroughs
 
-- **Saved** (in the trip menu at the top left, or W): slideshows made in Hawalius or by Claude, and saved links to pages
+- **Saved** (the bookmark in the top bar, the trip menu, the globe, or W): slideshows made in Hawalius or by Claude, and saved links to pages
   made elsewhere, such as a claude.ai artifact. A slideshow is `shows/<id>.json` in the media store ([`worker/shows.js`](worker/shows.js),
   [`scripts/shows.mjs`](scripts/shows.mjs)). It can be seen by its maker only (the default), by everyone who can see
   all its trips, or by anyone with its link (`/shared/show/<id>.<token>`, turned off by changing who can watch).
@@ -415,10 +499,11 @@ write each stop up section by section, add places, side trips and stops, reorder
 To change it or add a tool, see [docs/mcp.md](docs/mcp.md).
 
 - **Connect:** in Claude, Settings, Connectors, Add custom connector, with the address `https://<your site>/mcp`.
-  Claude registers itself and opens a Hawalius page where you type your code. In Claude Code:
+  Claude registers itself and opens a Hawalius page where you sign in with your email and password. In Claude Code:
   `claude mcp add --transport http hawalius https://<your site>/mcp`. Your site must be reachable from the internet
   over HTTPS for Claude to connect.
-- **Who can connect:** anyone with a working login code. Everyone, admins included, sees only the trips they
+- **Who can connect:** anyone with an account (email and password; a login code alone is not enough), and the
+  owner's `ADMIN_CODE`. Everyone, admins included, sees only the trips they
   are a Collaborator or Trip admin on: trips they can only view (support access included) stay out of Claude, so
   their photos can't be viewed, downloaded or shared from it. Site admins (the admin code, or a code with the admin
   role) also get the people and code tools. `ADMIN_ONLY` in [`worker/oauth/oauth.js`](worker/oauth/oauth.js) lets only admins in.
@@ -469,8 +554,14 @@ passwords and tokens are stored only as keyed or salted hashes. Viewers get phot
 allows, in the data and in the photo files. Session cookies are tied to the credentials that made them, so a new
 password, code or `ADMIN_CODE` signs out every older session. Pages carry a Content Security Policy and can't be
 framed by other sites, and fonts, styles and scripts all come from the site itself. Login codes are limited per
-network and by a site-wide brake, uploads are capped, and photo links given to Claude are only fetched from the
-public internet. Found a problem? Please report it privately: see [SECURITY.md](SECURITY.md).
+network and by a site-wide brake, an account's password pauses for 15 minutes after ten wrong tries, uploads are
+capped, and photo links given to Claude are only fetched from the public internet. Sharing photos by link, from the
+app or from Claude, takes a Collaborator or Trip admin of the trip.
+
+Worth knowing when you run a site: signing out clears the cookie on that device, and changing your password is what
+ends sessions everywhere. A temporary photo link from Claude works until it expires (a week at most), and only
+changing `SESSION_SECRET` ends it sooner. A site admin can give anyone a new login code, which lets that person set
+a new password, so choose site admins as you would choose who holds the server. Found a problem? Please report it privately: see [SECURITY.md](SECURITY.md).
 
 ## More
 

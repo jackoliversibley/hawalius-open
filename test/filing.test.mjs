@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stopDays, daysText, nearestStop, stopByTime } from "../scripts/filing.mjs";
+import { stopDays, fillDays, daysText, nearestStop, stopByTime } from "../scripts/filing.mjs";
 
 const london = { id: "london", lat: 51.507, lng: -0.128 };
 const brum = { id: "birmingham", lat: 52.486, lng: -1.89 };
@@ -28,6 +28,14 @@ test("a date set on a stop is kept as written", () => {
 test("a stop with no date and no photos has no days, and is skipped over", () => {
   const empty = { id: "empty", lat: 52, lng: -1 };
   assert.deepEqual(stopDays([london, empty, brum], of), [{ from: "2026-12-12", to: "2026-12-13" }, null, { from: "2026-12-13", to: "2026-12-15" }]);
+});
+
+test("for display, a stop with no date and no photos takes its days from the stops either side", () => {
+  const empty = { id: "empty", lat: 52, lng: -1 };
+  const shown = fillDays([{ from: "2014-09-08", to: "2014-09-09" }, null, { from: "2014-09-09", to: "2014-09-11" }]);
+  assert.deepEqual(shown[1], { from: "2014-09-09", to: "2014-09-09", guess: true });
+  assert.deepEqual(fillDays(stopDays([london, empty], of))[1], { from: "2026-12-12", to: "2026-12-12", guess: true });
+  assert.deepEqual(fillDays([null, null]), [null, null]);
 });
 
 test("on a travel day a photo goes to the nearest stop as the crow flies", () => {

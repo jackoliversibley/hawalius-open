@@ -20,7 +20,8 @@ Claude ──POST /mcp (Bearer token)──▶ worker/mcp/server.js   JSON-RPC: 
 - **Transport:** Streamable HTTP, stateless: each POST gets one JSON answer, no sessions and no server-sent events,
   so it runs the same on a Worker and on Node. Supported protocol versions are in `VERSIONS` in `server.js`.
 - **Sign-in:** OAuth 2.1 with PKCE and dynamic client registration (`worker/oauth/`). The client registers itself,
-  the person types their login code (or email and password) on `/oauth/authorize`, and gets an hour's access token
+  the person signs in with their email and password on `/oauth/authorize` (a login code alone is not enough; the
+  owner's `ADMIN_CODE` also works), and gets an hour's access token
   and a 30-day refresh token. Only HMACs of tokens are stored. A token stops working the moment its person's code
   changes, is turned off, or their password changes.
 - **Who sees what:** everyone, admins included, works only on trips where they are a Collaborator or Trip admin.
