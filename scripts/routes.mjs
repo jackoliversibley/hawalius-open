@@ -1,5 +1,5 @@
 // Works out the path of every leg at build time, so the map can draw it and animate a vehicle along it.
-// Road legs (campervan, car, bus) follow the roads in public/geo/<trip-id>.json, and train legs follow the railways,
+// Road legs (campervan, car, electric car, bus) follow the roads in public/geo/<trip-id>.json, and train legs follow the railways,
 // passing through any "via" points in order. Flights fly a great circle. Ferries and boats go straight through their
 // "via" points, so put a few points at sea to steer them round headlands.
 // Driving routes are better from Valhalla (real roads, from OpenStreetMap): npm run routes asks a Valhalla server for

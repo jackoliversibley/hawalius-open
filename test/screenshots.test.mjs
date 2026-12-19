@@ -38,4 +38,9 @@ test("a blank photo is one colour all over: black, white, or a dark pocket shot,
   assert.equal(isBlank({ tone: tone("8a9aa0"), quality: { contrast: 21 } }), false);
   assert.equal(isBlank({ tone: "000000".repeat(8) + "ffffff".repeat(8), quality: { contrast: 10 } }), false);
   assert.equal(isBlank({}), false);
+  // A finger over the lens: dark red with a brighter middle, but no edges at all (summer-2026 img-0443).
+  const finger = { tone: "241018351d2538242c2f232b2d1921452b3449333b372b3530212a4731394b363f372d382f252f3d2c363d2e372f2631", quality: { sharpness: 9, contrast: 17 } };
+  assert.equal(isBlank(finger), true);
+  assert.equal(isBlank({ ...finger, quality: { sharpness: 30, contrast: 17 } }), false);
+  assert.equal(isBlank({ ...finger, quality: { sharpness: 9, contrast: 40 } }), false);
 });

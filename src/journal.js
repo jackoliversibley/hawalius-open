@@ -49,6 +49,14 @@ TM.renderJournal = async () => {
   const list = s ? j.entries.filter((e) => e.at?.stop === s.id) : j.entries;
   const sec = document.createElement("section");
   sec.className = "ui-section tm-journal";
+  // With nothing written here, the journal is only a small way in, not a section of its own.
+  if (!list.length && !(!s && j.entries.length)) {
+    sec.classList.add("tm-journal-empty");
+    sec.innerHTML = `<button class="ui-button ui-button--text" data-j-new title="Private to you${s ? " and, if you choose, this trip's admins" : ""}">${LOCK} Write in journal</button>`;
+    body.querySelector(".tm-journal")?.remove();
+    body.appendChild(sec);
+    return;
+  }
   sec.innerHTML = `<div class="tm-photos-head"><h3 class="ui-section-label">${LOCK} Journal</h3><span>${!s && j.entries.length ? '<button class="ui-button ui-button--text" data-j-all>All trips</button>' : ""}<button class="ui-button ui-button--text" data-j-new>Write</button></span></div>
     ${list.length ? `<ul class="ui-group">${(s ? list : list.slice(0, 5)).map((e) => row(trip, e, true)).join("")}</ul>${!s && list.length > 5 ? `<p class="tm-note"><button class="ui-button ui-button--text" data-j-all>See all ${list.length}</button></p>` : ""}`
       : `<p class="tm-note">Private to you${s ? ` and, if you choose, this trip's admins. Write what happened at ${esc(s.short || s.name)}` : ". Write about this trip"}, or ask Claude to add a voice note.</p>`}`;
@@ -112,7 +120,7 @@ async function openAll() {
   if (view.mode !== "all") return;
   const groups = data.trips.map((t) => ({ t, list: data.entries.filter((e) => e.trip === t.id) }));
   $("journal-body").innerHTML = `<p class="ui-summary">${LOCK} Only you, and the Trip admins you share entries with, see these.</p>
-    ${groups.length ? groups.map(({ t, list }) => `<section class="ui-section"><h3 class="ui-section-label">${esc(t.title)}</h3><ul class="ui-group">${list.map((e) => row(tripById(t.id), e, true)).join("")}</ul></section>`).join("")
+    ${groups.length ? groups.map(({ t, list }) => `<section class="ui-section"><h3 class="ui-section-label">${esc(tripName(t))}</h3><ul class="ui-group">${list.map((e) => row(tripById(t.id), e, true)).join("")}</ul></section>`).join("")
       : '<p class="tm-note">Nothing written yet. Open a trip you manage and press Write, or ask Claude to add a journal entry.</p>'}`;
 }
 

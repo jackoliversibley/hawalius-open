@@ -9,7 +9,7 @@ import { groups as similarGroups, keepBest, similarity, hasFingerprint, MODES } 
 import { fillPhotos, storeFingerprints } from "../likeness.js";
 
 const ID = /^[a-z0-9-]{1,80}$/;
-const BY = ["flight", "campervan", "car", "road", "bus", "train", "ferry", "boat", "walk", "other"];
+const BY = ["flight", "campervan", "car", "ev", "road", "bus", "train", "ferry", "boat", "walk", "other"];
 const MAX_PHOTO = 8 * 1024 * 1024;
 const MAX_VIEW_BYTES = 6 * 1024 * 1024;
 const NEAR_KM = 60;
@@ -505,6 +505,7 @@ export const TOOLS = [
         arrive: ARRIVE,
         hero: { type: ["string", "null"], description: "A photo src to lead the stop; null to let the best photo lead" },
         pending: { type: ["string", "null"], description: "A note that the stop is still to be written up; null removes it" },
+        layover: { type: "boolean", description: "true for an airport layover where they never left the airport: its country isn't counted as visited unless another stop of the trip is in it. false clears it" },
         sections: { type: "object", additionalProperties: { anyOf: [{ type: "string" }, LINES, { type: "null" }] } },
       },
       required: ["trip_id", "stop_id"],
@@ -516,6 +517,7 @@ export const TOOLS = [
       for (const k of ["name", "short", "lat", "lng"]) if (a[k] !== undefined) s[k] = a[k];
       for (const k of ["date", "pending", "hero"]) if (a[k] !== undefined) { if (a[k] === null || a[k] === "") delete s[k]; else s[k] = a[k]; }
       if (a.hero) findPhoto(t, a.hero);
+      if (a.layover !== undefined) { if (a.layover) s.layover = true; else delete s.layover; }
       if (a.arrive !== undefined) s.arrive = a.arrive;
       const defs = sectionsOf(t.trip);
       // As src/sections.js reads them: a stop with a sections object is read from it; otherwise an older trip's
@@ -717,7 +719,7 @@ export const TOOLS = [
       properties: {
         ...TRIP_ID, ...VERSION,
         after_stop_id: { type: ["string", "null"], description: "The stop it comes after; null makes it the first. Leave out to add it at the end." },
-        stop: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, short: { type: "string" }, lat: { type: "number" }, lng: { type: "number" }, date: { type: "string" }, arrive: ARRIVE }, required: ["name", "lat", "lng"] },
+        stop: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, short: { type: "string" }, lat: { type: "number" }, lng: { type: "number" }, date: { type: "string" }, layover: { type: "boolean", description: "true for an airport layover where they never left the airport (its country isn't counted as visited)" }, arrive: ARRIVE }, required: ["name", "lat", "lng"] },
       },
       required: ["trip_id", "stop"],
     },
@@ -727,7 +729,7 @@ export const TOOLS = [
       const st = a.stop || {};
       const ids = new Set(t.trip.stops.map((s) => s.id));
       if (st.id && ids.has(st.id)) fail(`There's already a stop "${st.id}"`);
-      const stop = { id: st.id || freeId(st.name, ids), name: st.name, ...(st.short ? { short: st.short } : {}), lat: st.lat, lng: st.lng, ...(st.date ? { date: st.date } : {}), ...(st.arrive ? { arrive: st.arrive } : {}) };
+      const stop = { id: st.id || freeId(st.name, ids), name: st.name, ...(st.short ? { short: st.short } : {}), lat: st.lat, lng: st.lng, ...(st.date ? { date: st.date } : {}), ...(st.layover ? { layover: true } : {}), ...(st.arrive ? { arrive: st.arrive } : {}) };
       const at = a.after_stop_id === undefined ? t.trip.stops.length : a.after_stop_id === null ? 0 : t.trip.stops.indexOf(stopOf(t.trip, a.after_stop_id)) + 1;
       t.trip.stops.splice(at, 0, stop);
       const version = await c.save(t, a.version);

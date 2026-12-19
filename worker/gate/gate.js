@@ -107,7 +107,8 @@ export async function sessionUser(request, env, deps = {}) {
   // A shared code is one account for everyone who has it, with no account to create: signing in is
   // agreeing to the Terms, as the login page says.
   if (c.shared) return { id: c.id, name: c.name || "Shared code", email: "", admin: false, shared: true, named: true, setUp: true };
-  return { id: c.id, name: c.name || c.email || "New person", email: c.email || "", admin: c.role === "admin", named: Boolean(c.name), passwordDue: c.password_due, hasPassword: Boolean(c.password_hash), agreed: c.terms_version === TERMS_VERSION,
+  // A twin code (login_codes.person, migrations/0011) is the same account as its twin: id is the account, code the row.
+  return { id: c.person || c.id, code: c.id, name: c.name || c.email || "New person", email: c.email || "", admin: c.role === "admin", named: Boolean(c.name), passwordDue: c.password_due, hasPassword: Boolean(c.password_hash), agreed: c.terms_version === TERMS_VERSION,
     setUp: Boolean(c.name) && c.terms_version === TERMS_VERSION && !c.password_due };
 }
 
@@ -332,7 +333,7 @@ async function tripSupport(request, env, store, user, url, tripId) {
     if (!success) return again("Too many tries. Wait a minute, then try again.");
   }
   const typed = normalise(form.get("code"));
-  const me = user.id === "admin" ? null : await store.get(user.id);
+  const me = user.id === "admin" ? null : await store.get(user.code || user.id);
   // Their password if they have one (passwords.js), otherwise their login code.
   const ok = user.id === "admin"
     ? typed && sameText(typed, normalise(env.ADMIN_CODE))
@@ -428,6 +429,13 @@ async function accountPlan(env, store, user) {
 async function deleteAccount(request, env, store, user) {
   const typed = String((await readForm(request)).get("confirm") || "").trim().toLowerCase();
   if (typed !== user.name.trim().toLowerCase()) return accountPage(user, { error: `Type ${user.name} exactly to delete your account.`, plan: await accountPlan(env, store, user) }, 400);
+  // A twin code (migrations/0011) shares its account: deleting it takes away only this code, never the shared trips.
+  if (user.code && (await store.list()).some((r) => r.id !== user.code && (r.person || r.id) === user.id)) {
+    await store.remove(user.code);
+    const res = accountDeletedPage();
+    res.headers.append("Set-Cookie", clearCookie());
+    return res;
+  }
   if (env.MEDIA) {
     for (const key of await keysUnder(env.MEDIA, "trips/")) {
       const rec = await (await env.MEDIA.get(key))?.json().catch(() => null);
@@ -452,7 +460,7 @@ async function deleteAccount(request, env, store, user) {
     const own = await keysUnder(env.MEDIA, `people/${user.id}/`);
     if (own.length) await env.MEDIA.delete(own);
   }
-  await store.remove(user.id);
+  await store.remove(user.code || user.id);
   const res = accountDeletedPage();
   res.headers.append("Set-Cookie", clearCookie());
   return res;
@@ -485,21 +493,21 @@ export async function gate(request, env, user, deps = {}) {
     const form = await readForm(request);
     const name = user.named ? user.name : String(form.get("name") || "").trim().replace(/\s+/g, " ").slice(0, 80);
     if (!name) return welcomePage(user, { error: "Add your name." }, 400);
-    const agreed = (await store.get(user.id))?.terms_version === TERMS_VERSION;
+    const agreed = (await store.get(user.code || user.id))?.terms_version === TERMS_VERSION;
     if (!agreed && form.get("agree") !== "1") return welcomePage(user, { error: "Tick the box to agree to the Terms and the Privacy Policy.", name }, 400);
     if (user.passwordDue) {
       const password = String(form.get("password") || "");
       const problem = passwordProblem(password, { email: user.email, name });
       if (problem) return welcomePage(user, { error: problem, name }, 400);
       if (password !== String(form.get("password2") || "")) return welcomePage(user, { error: "The two passwords don't match.", name }, 400);
-      await store.setPassword(user.id, await hashPassword(password));
+      await store.setPassword((user.code || user.id), await hashPassword(password));
       // The code they came in with was a one-time invite: it stops working now.
-      await store.setHash(user.id, await hashCode(env.SESSION_SECRET, `${generateCode()}${newId()}${newId()}`));
+      await store.setHash((user.code || user.id), await hashCode(env.SESSION_SECRET, `${generateCode()}${newId()}${newId()}`));
     }
-    if (!user.named) await store.setName(user.id, name);
-    if (!agreed) await store.acceptTerms(user.id, TERMS_VERSION, Date.now());
+    if (!user.named) await store.setName((user.code || user.id), name);
+    if (!agreed) await store.acceptTerms((user.code || user.id), TERMS_VERSION, Date.now());
     // A new password ends older sessions (session.js), so this one is made again with it.
-    return redirect(safeNext(form.get("next")) || "/", user.passwordDue ? [await cookieFor(env, await store.get(user.id), user.admin)] : []);
+    return redirect(safeNext(form.get("next")) || "/", user.passwordDue ? [await cookieFor(env, await store.get(user.code || user.id), user.admin)] : []);
   }
   if (user && user.setUp === false && get && !path.startsWith("/api/") && !path.startsWith("/photos/") && path !== "/account"
     && path !== "/terms" && path !== "/privacy" && (request.headers.get("Accept") || "").includes("text/html")) return redirect(`/welcome`);
@@ -521,23 +529,23 @@ export async function gate(request, env, user, deps = {}) {
     if (get && path === "/account") return accountPage(user, { notice: url.searchParams.has("saved") ? "Saved." : "", plan: await accountPlan(env, store, user) });
     if (request.method === "POST" && path === "/account/password" && sameOrigin(request, url)) {
       const form = await readForm(request);
-      const me = await store.get(user.id);
+      const me = await store.get(user.code || user.id);
       const bad = async (pwError) => accountPage(user, { pwError, plan: await accountPlan(env, store, user) }, 400);
       if (!me.password_hash || !(await checkPassword(String(form.get("current") || ""), me.password_hash))) return bad("That isn't your current password.");
       const next = String(form.get("password") || "");
       const problem = passwordProblem(next, { email: me.email, name: me.name });
       if (problem) return bad(problem);
       if (next !== String(form.get("password2") || "")) return bad("The two new passwords don't match.");
-      await store.setPassword(user.id, await hashPassword(next));
+      await store.setPassword((user.code || user.id), await hashPassword(next));
       // Connected apps (MCP) signed in with the old password stop working: their grants are tied to this hash.
-      await store.setHash(user.id, await hashCode(env.SESSION_SECRET, `${generateCode()}${newId()}${newId()}`));
+      await store.setHash((user.code || user.id), await hashCode(env.SESSION_SECRET, `${generateCode()}${newId()}${newId()}`));
       // Every other session ends with the old password (session.js); this one carries on.
-      return redirect("/account?saved=1", [await cookieFor(env, await store.get(user.id), user.admin)]);
+      return redirect("/account?saved=1", [await cookieFor(env, await store.get(user.code || user.id), user.admin)]);
     }
     if (request.method === "POST" && path === "/account" && sameOrigin(request, url)) {
       const name = String((await readForm(request)).get("name") || "").trim().replace(/\s+/g, " ").slice(0, 80);
       if (!name) return accountPage(user, { error: "Add your name.", plan: await accountPlan(env, store, user) }, 400);
-      await store.setName(user.id, name);
+      await store.setName((user.code || user.id), name);
       return redirect("/account?saved=1");
     }
     if (request.method === "POST" && path === "/account/delete" && sameOrigin(request, url)) return deleteAccount(request, env, store, user);

@@ -164,7 +164,7 @@ function site() {
   const store = new MemoryStore();
   const env = { MEDIA, SESSION_SECRET: "s".repeat(40), ASSETS: { fetch: async () => new Response("[]") } };
   const deps = { store };
-  const call = async (user, path, init = {}) => { const req = new Request("https://hawalius.com" + path, init); const res = await api(req, env, new URL(req.url), user, deps); return { status: res.status, body: res.headers.get("content-type")?.includes("json") ? await res.json() : await res.arrayBuffer() }; };
+  const call = async (user, path, init = {}) => { const req = new Request("https://trips.example.com" + path, init); const res = await api(req, env, new URL(req.url), user, deps); return { status: res.status, body: res.headers.get("content-type")?.includes("json") ? await res.json() : await res.arrayBuffer() }; };
   return { MEDIA, store, call };
 }
 const c1 = { id: "c1", name: "Sam" }, c2 = { id: "c2", name: "Kit" };
@@ -210,7 +210,7 @@ test("shows: the maker, the trips' people, or a link; never hidden photos or oth
   // A link: made once, kept while it stays a link.
   const a = await call(c1, "/api/shows/best", { method: "PUT", body: JSON.stringify({ ...show, visibility: "link" }) });
   const b = await call(c1, "/api/shows/best", { method: "PUT", body: JSON.stringify({ ...show, title: "Best!", visibility: "link" }) });
-  assert.match(a.body.link, /^https:\/\/hawalius\.com\/shared\/show\/best\.[0-9a-f]{36}$/);
+  assert.match(a.body.link, /^https:\/\/trips\.example\.com\/shared\/show\/best\.[0-9a-f]{36}$/);
   assert.equal(a.body.link, b.body.link);
   const { sharedShow } = await import("../worker/shows.js");
   const env = { MEDIA, ASSETS: { fetch: async () => new Response("x", { status: 404 }) } };
@@ -260,7 +260,7 @@ test("the built-in library: everyone can pick and play it, in parts, with exact 
     return new Response(readFileSync(f), { headers: { "content-type": name.endsWith(".json") ? "application/json" : "audio/mp4", etag: '"e"' } });
   } };
   const env = { MEDIA: bucket({}), SESSION_SECRET: "s".repeat(40), ASSETS };
-  const call = async (user, path, init = {}) => { const req = new Request("https://hawalius.com" + path, init); return api(req, env, new URL(req.url), user, { store: new MemoryStore() }); };
+  const call = async (user, path, init = {}) => { const req = new Request("https://trips.example.com" + path, init); return api(req, env, new URL(req.url), user, { store: new MemoryStore() }); };
   const list = await (await call(c2, "/api/music")).json();
   assert.ok(list.some((t) => t.owner === "library" && t.id === "coastline" && t.analysed && t.moods.includes("upbeat")));
   const part = await call(c2, "/api/music/library/coastline", { headers: { range: "bytes=0-99" } });
@@ -292,4 +292,12 @@ test("onTheWay keeps only photos along the journey between two stops", () => {
 test("a walkthrough can last as long as its music, with several songs", () => {
   const t = { stops: [{ id: "a" }], walkthroughs: [{ id: "w", name: "W", kind: "top", photos: "top", top: 4, place: "right", journey: "draw", pace: "beat", length: "music", music: [{ owner: "library", id: "coastline" }, { owner: "admin", id: "dean-town" }] }] };
   assert.deepEqual(S.checkWalkthroughs(t.walkthroughs, t), []);
+});
+
+test("a walkthrough's best photos prefer ones with a location, unless a stop hasn't enough", () => {
+  const ph = (src, score, geo) => ({ src, score, ...(geo ? { lat: 1, lng: 1 } : {}) });
+  const photos = [ph("a", 95, false), ph("b", 80, true), ph("c", 70, true), ph("d", 90, false)];
+  const t = { stops: [] }, s = { id: "s" };
+  assert.deepEqual(S.walkPhotos({ photos: "top", top: 2 }, t, s, photos).map((p) => p.src).sort(), ["b", "c"]);
+  assert.equal(S.walkPhotos({ photos: "top", top: 3 }, t, s, photos).length, 3);
 });

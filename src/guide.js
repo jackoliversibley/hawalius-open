@@ -7,7 +7,7 @@ const CFG = window.TRAVEL_CONFIG || {};
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const BY = [["flight", "Flight"], ["campervan", "Campervan"], ["car", "Car"], ["bus", "Bus"], ["train", "Train"], ["ferry", "Ferry"], ["boat", "Boat"], ["walk", "Walk"], ["other", "Other"]];
+const BY = [["flight", "Flight"], ["campervan", "Campervan"], ["car", "Car"], ["ev", "Electric car"], ["bus", "Bus"], ["train", "Train"], ["ferry", "Ferry"], ["boat", "Boat"], ["walk", "Walk"], ["other", "Other"]];
 const NEW_STOP_KM = 30; // moving further than this from where the photos were starts a new stop
 const STEPS = ["Photos", "Stops", "Travel", "Unplaced photos", "Finish"];
 
@@ -173,6 +173,8 @@ function build() {
     sections: guideSections(),
     ...(g.photoLocation ? { photoLocation: g.photoLocation } : {}),
     stops: g.stops.map((s, i) => ({ id: s.id, name: s.name, lat: s.lat, lng: s.lng, ...((i > 0 || g.start) && s.by ? { arrive: { by: s.by } } : {}) })) };
+  // Screenshots and one-colour photos come in hidden, as the site-wide clean-up settings say (scripts/cleanup.mjs).
+  const set = TM.cleanupSite();
   const names = new Set();
   const photos = g.photos.filter((p) => p.taken || p.stop).sort((a, b) => (a.taken || "9").localeCompare(b.taken || "9")).map((p) => {
     let base = slug(p.name.replace(/\.[^.]+$/, "")), n = 2;
@@ -181,8 +183,11 @@ function build() {
     return { p, entry: { file: p.name, src: `photos/${id}/${base}.jpg`, thumb: `photos/${id}/${base}-thumb.jpg`,
       ...(p.lat != null ? placePhoto({ lat: p.lat, lng: p.lng }, "exact") : {}), ...(p.taken ? { taken: p.taken } : {}),
       ...(p.stop ? { stop: p.stop.id } : {}), ...(p.manual || (p.stop && p.lat == null) ? { manual: ["stop"] } : {}),
-      ...(p.screenshot || Screenshots.isBlank(p.print) ? { hidden: true } : {}), ...(g.cameras[p.model]?.shift ? { manual: [...new Set([...(p.manual ? ["stop"] : []), "taken"])] } : {}), ...(p.print || {}) } };
+      ...((set.screenshots && p.screenshot) || (set.blank && Screenshots.isBlank(p.print)) || (set.finger && Screenshots.isFinger(p.print)) ? { hidden: true } : {}), ...(g.cameras[p.model]?.shift ? { manual: [...new Set([...(p.manual ? ["stop"] : []), "taken"])] } : {}), ...(p.print || {}) } };
   });
+  const list = photos.map((x) => x.entry);
+  // Keep only the best of each group of similar photos, when the settings say so.
+  if (set.keep > 0) Cleanup.apply(Cleanup.plan(trip, list, set, { what: ["similar"] }));
   return { trip, photos };
 }
 

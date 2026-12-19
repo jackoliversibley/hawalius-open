@@ -1,5 +1,5 @@
 // Route geometry shared by the build (scripts/routes.mjs) and the hosted site (worker/), with no Node imports.
-export const ROAD = new Set(["road", "campervan", "car", "bus"]);
+export const ROAD = new Set(["road", "campervan", "car", "ev", "bus"]);
 const rad = (d) => (d * Math.PI) / 180;
 export function km(a, b) {
   const dLat = rad(b[0] - a[0]), dLng = rad(b[1] - a[1]);

@@ -7,6 +7,7 @@ import { handle } from "../worker/index.js";
 import { MemoryStore } from "../worker/gate/store.js";
 import { MemoryOAuthStore } from "../worker/oauth/store.js";
 import { hashCode } from "../worker/gate/codes.js";
+import { hashPassword } from "../worker/gate/passwords.js";
 import { goodRedirect } from "../worker/oauth/oauth.js";
 import { prepare } from "../worker/mcp/jpeg.js";
 
@@ -58,15 +59,20 @@ function setup() {
   return { store, oauthStore, env, call, MEDIA };
 }
 
-async function addCode(store, { id = "c1", name = "Sam", code = "kiwi-otter-4821" } = {}) {
-  await store.insert({ id, name, code_hash: await hashCode(SECRET, code), created_at: 1 });
+// Each person has an account: an email and a password (here the same words as their code, to keep tests short).
+const emails = new Map();
+async function addCode(store, { id = "c1", name = "Sam", code = "kiwi-otter-4821", password = true } = {}) {
+  const email = `${id}@example.com`;
+  emails.set(code, email);
+  await store.insert({ id, name, email, code_hash: await hashCode(SECRET, code), password_hash: password ? await hashPassword(code) : "", created_at: 1 });
 }
 
 const b64url = (buf) => Buffer.from(buf).toString("base64url");
 const form = (fields, headers = {}) => ({ method: "POST", body: new URLSearchParams(fields), headers: { "Content-Type": "application/x-www-form-urlencoded", ...headers } });
 
-// The whole OAuth dance as Claude does it: register, authorise with a login code, swap the code for tokens.
-async function connect(call, code = "kiwi-otter-4821") {
+// The whole OAuth dance as Claude does it: register, authorise with an email and password (or the ADMIN_CODE), swap
+// the code for tokens. Pass email "" to try a login code on its own.
+async function connect(call, code = "kiwi-otter-4821", email = emails.get(code) || "") {
   const reg = await call("/oauth/register", { method: "POST", body: JSON.stringify({ client_name: "Claude", redirect_uris: [REDIRECT] }), headers: { "Content-Type": "application/json" } });
   assert.equal(reg.status, 201);
   const { client_id } = await reg.json();
@@ -77,7 +83,7 @@ async function connect(call, code = "kiwi-otter-4821") {
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Connect Claude/);
   assert.match(page.headers.get("Content-Security-Policy"), /form-action 'self' https:\/\/claude\.ai/);
-  const ok = await call("/oauth/authorize", form({ ...params, code, allow: "1" }, { Origin: BASE }));
+  const ok = await call("/oauth/authorize", form({ ...params, ...(email ? { email } : {}), code, allow: "1" }, { Origin: BASE }));
   if (ok.status !== 302) return { status: ok.status };
   const back = new URL(ok.headers.get("Location"));
   assert.equal(back.origin + back.pathname, REDIRECT);
@@ -125,6 +131,16 @@ test("anyone with a code can connect, but sees only trips they own or may edit, 
   assert.equal((await tool(call, access_token, "list_people")).isError, true);
   await store.setGrants("c1", { "new-zealand": "edit" });
   assert.equal((await tool(call, access_token, "get_trip", { trip_id: "new-zealand" })).isError, undefined);
+});
+
+test("a login code alone can't connect: it takes an account's email and password", async () => {
+  const { call, store } = setup();
+  await addCode(store);
+  assert.equal((await connect(call, "kiwi-otter-4821", "")).status, 401);
+  assert.equal((await connect(call, "wrong-password-0000", "c1@example.com")).status, 401);
+  await addCode(store, { id: "c5", name: "Viv", code: "puffin-garden-2468", password: false });
+  assert.equal((await connect(call, "puffin-garden-2468")).status, 401); // a Viewer with no password yet
+  assert.ok((await connect(call)).access_token);
 });
 
 test("a code with the admin role connects as an admin, until the role goes", async () => {

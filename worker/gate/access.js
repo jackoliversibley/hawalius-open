@@ -5,6 +5,13 @@
 //   can(tripId, ownerId)   // "edit" | "view" | null
 import { storeOf } from "./gate.js";
 
+// Trip access given to the account, plus any given to this login code itself when it is a twin (migrations/0011).
+async function grantsOf(store, user) {
+  if (!store) return {};
+  const own = await store.grantsFor(user.id);
+  return user.code && user.code !== user.id ? { ...(await store.grantsFor(user.code)), ...own } : own;
+}
+
 export const LEVELS = ["view", "edit", "admin"];
 const RANK = { view: 1, edit: 2, admin: 3 };
 export const atLeast = (level, need) => (RANK[level] || 0) >= RANK[need];
@@ -53,7 +60,7 @@ export const SUPPORT_HOURS = 24;
 // let them in for 24 hours. Support access is view only: no changes, and no downloading, exporting or
 // sharing, which need more than view everywhere (export needs Trip admin; MCP hides view-only trips).
 async function siteAdminRole(store, user, now = Date.now()) {
-  const grants = store ? await store.grantsFor(user.id) : {};
+  const grants = await grantsOf(store, user);
   const support = store?.supportOpen ? await store.supportOpen(now) : {};
   return (tripId, ownerId) => {
     if (ownerId === "admin") return "admin";
@@ -67,8 +74,8 @@ export async function tripAccess(env, user, deps = {}) {
   if (!user) return () => null;
   const store = storeOf(env, deps);
   if (user.admin) { const role = await siteAdminRole(store, user); return (t, o) => { const r = role(t, o); return r === "admin" ? "edit" : r; }; }
-  const grants = store ? await store.grantsFor(user.id) : {};
-  // A shared code only ever views (collaborators always need their own login).
+  const grants = await grantsOf(store, user);
+  // A shared code only ever views.
   if (user.shared) return (tripId) => (grants[tripId] ? "view" : null);
   return (tripId, ownerId) => { const r = roleFrom(grants, user.id, tripId, ownerId); return r === "admin" ? "edit" : r; };
 }
@@ -79,7 +86,7 @@ export async function tripRoles(env, user, deps = {}) {
   if (!user) return () => null;
   const store = storeOf(env, deps);
   if (user.admin) return siteAdminRole(store, user);
-  const grants = store ? await store.grantsFor(user.id) : {};
+  const grants = await grantsOf(store, user);
   if (user.shared) return (tripId) => (grants[tripId] ? "view" : null);
   return (tripId, ownerId) => roleFrom(grants, user.id, tripId, ownerId);
 }

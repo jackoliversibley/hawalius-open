@@ -1,6 +1,7 @@
+import { problems as cleanupProblems } from "./cleanup.mjs";
 import { checkWalkthroughs } from "./shows.mjs";
 
-const BY = ["flight", "campervan", "car", "road", "bus", "train", "ferry", "boat", "walk", "other"];
+const BY = ["flight", "campervan", "car", "ev", "road", "bus", "train", "ferry", "boat", "walk", "other"];
 const point = (p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number") && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180;
 
 // Checks a trip file so mistakes show up at build time, not as a blank map.
@@ -47,6 +48,7 @@ export function validate(t) {
       if ("hidden" in x && typeof x.hidden !== "boolean") at(w, `side trip "hidden" must be true or false`);
       if (x.by && !BY.includes(x.by)) at(w, `side trip "${x.by}" is not a way of travelling`);
     }
+    if (s.layover !== undefined && s.layover !== true) at(w, '"layover" is true, or left out for a stop you went out into');
     if (s.photoOrder !== undefined && !(Array.isArray(s.photoOrder) && s.photoOrder.every((x) => typeof x === "string"))) at(w, '"photoOrder" is a list of photo paths');
     for (const p of s.photos || []) if (p.at && !places.has(p.at)) at(w, `photo place "${p.at}" is not one of this stop's places`);
   });
@@ -57,6 +59,9 @@ export function validate(t) {
     if (p.score !== undefined && !(typeof p.score === "number" && p.score >= 0 && p.score <= 100)) at(`photo ${p.src}`, '"score" is a number from 0 to 100');
     if (p.hash !== undefined && !/^[0-9a-f]{16}$/.test(p.hash)) at(`photo ${p.src}`, '"hash" is 16 hex digits (npm run score writes it)');
     if (p.tone !== undefined && !/^[0-9a-f]{96}$/.test(p.tone)) at(`photo ${p.src}`, '"tone" is 96 hex digits (npm run score writes it)');
+    if (p.finger !== undefined && !(Number.isInteger(p.finger) && p.finger >= 0 && p.finger <= 100)) at(`photo ${p.src}`, '"finger" is how much of the photo looks like a finger over the lens, 0 to 100 (%)');
+    if (p.fingerRule !== undefined && !(Number.isInteger(p.fingerRule) && p.fingerRule >= 1)) at(`photo ${p.src}`, '"fingerRule" is which version of the finger check measured "finger", a whole number');
+    if (p.digits !== undefined && !(Number.isInteger(p.digits) && p.digits >= 0)) at(`photo ${p.src}`, '"digits" is how many numbers were read in the photo, a whole number');
     if (p.quality !== undefined && !(p.quality && typeof p.quality === "object" && Object.values(p.quality).every((v) => typeof v === "number"))) at(`photo ${p.src}`, '"quality" is { sharpness, exposure, contrast, colour }, numbers from 0 to 100');
   }
   for (const p of t.photos || []) {
@@ -94,6 +99,7 @@ export function validate(t) {
       || (b.who !== undefined && (!Array.isArray(b.who) || b.who.length > 50 || b.who.some((x) => !/^[a-z0-9-]{1,40}$/.test(x)))))
       at("bestOf", 'use { "quality", "apple", "aesthetic", "people", "favourite": whole numbers 0 to 100, "docs": true or false, "who": ["<person id>", ...] }');
   }
+  for (const x of cleanupProblems(t.cleanup)) at("cleanup", `${x} (see Automatic clean-up in README.md)`);
   for (const x of checkWalkthroughs(t.walkthroughs, t)) at("walkthroughs", `${x} (see Walkthroughs in docs/trip-format.md)`);
   if (t.lines !== undefined) {
     const l = t.lines;

@@ -78,6 +78,18 @@
   ],
   "stops": [
     {
+      "id": "helsinki-airport",
+      "name": "Helsinki Airport",
+      "short": "Helsinki",
+      "lat": 60.3172,
+      "lng": 24.9633,
+      "arrive": {
+        "by": "flight"
+      },
+      "date": "2019-04-01",
+      "layover": true
+    },
+    {
       "id": "tokyo",
       "name": "Tokyo",
       "lat": 35.68,

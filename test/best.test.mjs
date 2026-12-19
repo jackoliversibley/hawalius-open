@@ -24,9 +24,10 @@ test("bestScore mixes the scores it has by weight, and falls back to the quality
 test("bestScore adds points for people who count and favourites, and pushes documents down", () => {
   const base = bestScore({ score: 60 }, { apple: 60, aesthetic: 60 });
   assert.equal(base, 60);
-  assert.equal(bestScore({ score: 60 }, { apple: 60, aesthetic: 60, people: ["p1"], face: 0.2 }), 75); // big face: full 15
-  assert.equal(bestScore({ score: 60 }, { apple: 60, aesthetic: 60, people: ["p1"], face: 0.02 }), 68); // half the face size counts half
-  const who = { ...BEST_DEFAULTS, who: ["p2"] };
+  const noGroup = { ...BEST_DEFAULTS, group: 0 }; // the group bonus has its own test (finger-numbers.test.mjs)
+  assert.equal(bestScore({ score: 60 }, { apple: 60, aesthetic: 60, people: ["p1"], face: 0.2 }, noGroup), 75); // big face: full 15
+  assert.equal(bestScore({ score: 60 }, { apple: 60, aesthetic: 60, people: ["p1"], face: 0.02 }, noGroup), 68); // half the face size counts half
+  const who = { ...noGroup, who: ["p2"] };
   assert.equal(bestScore({ score: 60 }, { apple: 60, aesthetic: 60, people: ["p1"], face: 0.2 }, who), 60); // p1 doesn't count
   assert.equal(bestScore({ score: 60 }, { apple: 60, aesthetic: 60, people: ["p1", "p2"], face: 0.2 }, who), 75);
   assert.equal(bestScore({ score: 60 }, { apple: 60, aesthetic: 60, favourite: true }), 80);

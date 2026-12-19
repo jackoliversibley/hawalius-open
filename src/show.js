@@ -94,7 +94,10 @@ function play(o) {
   // Clicking through yourself: the music is a soundtrack that loops on.
   if (audio && (clickPace || o.loop)) audio.loop = true;
   // The show's clock: the music's own time while it plays (unless it loops), else the wall clock, kept in step.
-  const now = () => (audio && !audio.paused && !audio.loop ? audio.currentTime : (paused ? pausedAt : (performance.now() - startAt) / 1000));
+  // If the music stalls (still loading, say, while the map pulls in tiles) the show goes on by the wall clock rather
+  // than freezing on one photo, and the music carries on as a soundtrack.
+  let wall = false, lastAT = -1, lastATat = 0;
+  const now = () => (audio && !wall && !audio.paused && !audio.loop ? audio.currentTime : (paused ? pausedAt : (performance.now() - startAt) / 1000));
   const bar = o.music?.beats?.tempo && o.pace === "beat" ? 240 / o.music.beats.tempo : 0;
   const count = () => { const n = slides.filter((s) => s.layout !== "map" && s.layout !== "card").length; const at = slides.slice(0, shown + 1).filter((s) => s.layout !== "map" && s.layout !== "card").length; root.querySelector(".tm-show-count").textContent = n ? `${at} of ${n}` : ""; };
 
@@ -171,7 +174,12 @@ function play(o) {
     raf = requestAnimationFrame(tick);
     if (paused || clickPace) return;
     const t = now();
-    if (audio && !audio.paused && !audio.loop) startAt = performance.now() - t * 1000;
+    if (audio && !wall && !audio.paused && !audio.loop) {
+      const at = audio.currentTime;
+      if (at !== lastAT) { lastAT = at; lastATat = performance.now(); }
+      else if (performance.now() - lastATat > 2000) wall = true;
+      startAt = performance.now() - t * 1000;
+    }
     const nx = slides[shown + 1];
     if (!mapDone && nx && t >= nx.at - 0.3) { holding = true; return; }
     if (holding && mapDone && nx) {
@@ -190,7 +198,7 @@ function play(o) {
   function end() {
     if (closed || root.classList.contains("tm-show-ended")) return;
     root.classList.add("tm-show-ended");
-    // No end card (a walkthrough, Jack 18 Dec): the last photos float away, the music fades out over a few seconds,
+    // No end card (a walkthrough): the last photos float away, the music fades out over a few seconds,
     // the map pulls back to the whole journey, and then you're back where you were.
     if (o.endCard === false) {
       stage.querySelectorAll(".tm-slide.on").forEach((x) => { x.classList.remove("on"); x.classList.add("off"); });

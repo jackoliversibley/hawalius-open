@@ -31,7 +31,8 @@ body { background: var(--ui-canvas); }
 .tm-bar-in { display: grid; grid-template-columns: 1fr auto 1fr; grid-template-areas: "head head head" ". views style"; align-items: center; gap: var(--ui-space-2) var(--ui-space-3); }
 .tm-bar .tm-top { position: static; grid-area: head; }
 .tm-views { grid-area: views; position: relative; pointer-events: auto; }
-.tm-style { grid-area: style; justify-self: end; pointer-events: auto; }
+.tm-style-box { grid-area: style; justify-self: end; position: relative; pointer-events: auto; }
+.tm-style-box[hidden] { display: none; }
 @container (min-width: 1060px) {
   .tm-bar-in { grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); grid-template-areas: "head views style"; }
 }
@@ -198,11 +199,27 @@ html.tm-resizing { transition: none; cursor: col-resize; user-select: none; }
 .tm-label.air i { border-radius: 1px; }
 .tm-label.sat { color: #FFFFFF; text-shadow: 0 0 3px #000A, 0 0 2px #000C; }
 
-/* Map or satellite: one toggle, pressed for satellite */
+/* The map style: the layers button opens a menu of the five styles, each with a swatch of its land and water. */
 .tm-style { background: color-mix(in srgb, var(--ui-surface) 84%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
   border: 0.5px solid var(--ui-hairline); box-shadow: 0 6px 24px rgb(0 0 0 / 0.08); color: var(--ui-ink-2); }
-.tm-style[aria-pressed="true"] { color: var(--ui-accent); }
-.tm-style[hidden] { display: none; }
+.tm-style[aria-expanded="true"] { color: var(--ui-accent); }
+.tm-style-menu { position: absolute; z-index: 2; top: calc(100% + var(--ui-space-2)); right: 0; width: 280px; }
+.tm-style-menu[hidden] { display: none; }
+.tm-style-menu button { justify-content: flex-start; align-items: center; gap: var(--ui-space-3); min-height: 52px; padding: var(--ui-space-2) var(--ui-space-3); cursor: pointer; }
+.tm-style-menu span { display: grid; gap: 2px; min-width: 0; text-align: start; }
+.tm-style-menu b { font-size: 15px; font-weight: 600; }
+.tm-style-menu small { font-size: 12px; color: var(--ui-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-style-menu [aria-checked="true"] { background: var(--ui-fill); }
+.tm-swatch { flex: none; width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, var(--land) 55%, var(--water) 55%); box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.18); }
+[aria-checked="true"] > .tm-swatch { box-shadow: 0 0 0 2px var(--ui-surface), 0 0 0 4px var(--ui-accent); }
+/* On a phone the styles are one row of swatches at the foot of the top menu. */
+.tm-menu-styles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--ui-space-1); padding: var(--ui-space-2) var(--ui-space-1) var(--ui-space-1); border-top: 0.5px solid var(--ui-hairline); }
+.tm-steps-menu .tm-menu-styles button { flex-direction: column; align-items: center; gap: 4px; min-height: 64px; padding: var(--ui-space-1) 0; }
+.tm-steps-menu .tm-menu-styles span { justify-items: center; }
+.tm-steps-menu .tm-menu-styles b { font-size: 12px; font-weight: 500; }
+.tm-steps-menu .tm-menu-styles [aria-checked="true"] { background: none; }
+.tm-steps-menu .tm-menu-styles [aria-checked="true"] b { color: var(--ui-ink); font-weight: 600; }
+@media (min-width: 900px) { .tm-menu-styles { display: none; } }
 .tm-style svg { width: 20px; height: 20px; }
 
 /* Stepping modes (Stops, Journey, Photos): a segmented control on a wide screen, a pill and menu on a phone. */
@@ -316,9 +333,12 @@ html.tm-resizing { transition: none; cursor: col-resize; user-select: none; }
 .tm-reel > * { pointer-events: auto; }
 .tm-ri { position: relative; flex: none; padding: 0; border: 0; border-radius: var(--ui-radius-md); overflow: hidden; cursor: pointer;
   aspect-ratio: var(--ar, 4 / 3) !important; box-shadow: 0 6px 20px rgb(0 0 0 / 0.24); }
+/* A photo well off screen isn't styled or painted at all (its size comes from its shape, not its contents), so a long
+   line costs no more than the few photos in view, sheen and all. */
+.tm-ri { content-visibility: auto; }
 .tm-ri img { display: block; width: 100%; height: 100%; min-width: 0; max-width: none; object-fit: cover; }
 .tm-ri.on { border-radius: var(--ui-radius-lg); cursor: zoom-in; box-shadow: 0 10px 32px rgb(0 0 0 / 0.28); }
-.tm-ri.on img { animation: tm-grow 260ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+
 @keyframes tm-grow { from { opacity: 0.7; transform: scale(0.96); } }
 @media (prefers-reduced-motion: reduce) { .tm-ri.on img { animation: none; } }
 .tm-ri .tm-cap:empty, .tm-ri:not(.on) .tm-cap { display: none; }
@@ -326,16 +346,17 @@ html.tm-resizing { transition: none; cursor: col-resize; user-select: none; }
   font-size: var(--ui-type-footnote-size); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 /* Across the top (B): the big one the strip's full height, the rest at 60%, lined up along the top edge. */
 .tm-strip .tm-reel { flex: 1 1 0; height: 100%; overflow-x: auto; overflow-y: hidden; align-items: flex-start; }
-.tm-strip .tm-ri { height: var(--strip-sm, 62%); width: auto; }
-.tm-strip .tm-ri.on { height: 100%; max-width: 70%; }
+/* Every photo is laid out at the big size; app.js (reelLens) scales each down by how far it is from the start, so
+   they grow smoothly as they reach it. --strip-sm is how small they get. */
+.tm-strip .tm-ri, .tm-strip .tm-ri.on { height: 100%; max-width: 70%; width: auto; transform-origin: 0 0; will-change: transform; }
 .tm-strip .tm-reel::after { content: ""; flex: none; width: 70%; }
 /* Down the right (A): no column and no frame, the photos float on the map at their own shapes, the big one first. */
 .tm-photocol { display: none; position: fixed; z-index: 590; top: var(--ui-space-3); right: var(--ui-space-3); bottom: var(--ui-space-3); width: calc(var(--photo-w, 560px) + 32px);
   box-sizing: border-box; padding: 0 32px 0 0; pointer-events: none; }
 html.tm-lay-side .tm-photocol { display: flex; }
 .tm-photocol .tm-reel { flex: 1 1 0; flex-direction: column; align-items: flex-end; overflow-y: auto; overflow-x: hidden; }
-.tm-photocol .tm-ri { width: min(100%, calc(var(--photo-sm, 190px) * var(--ar, 1.3333))); }
-.tm-photocol .tm-ri.on { width: min(100%, calc(80vh * var(--ar, 1.3333))); }
+/* As across the top: all at the big size, scaled down by app.js towards --photo-sm (their height), right edges kept. */
+.tm-photocol .tm-ri, .tm-photocol .tm-ri.on { width: min(100%, calc(80vh * var(--ar, 1.3333))); transform-origin: 100% 0; will-change: transform; }
 .tm-photocol .tm-reel::after { content: ""; flex: none; height: 70%; }
 /* Drag a photo's inner edge to size it: the big one's edge sizes the big photo, a small one's edge
    sizes all the small ones. Down the right that is the left edge; across the top, the bottom edge. */
@@ -351,8 +372,6 @@ html.tm-sizing, html.tm-sizing * { cursor: grabbing !important; user-select: non
 /* On a phone: the line across the top, a little shorter. */
 @media (max-width: 899px) {
   .tm-strip { height: max(150px, 26vh); }
-  .tm-strip .tm-ri { height: 45%; }
-  .tm-strip .tm-ri.on { height: 100%; }
 }
 html.tm-lay-side .tm-strip-ctl { top: calc(var(--ui-space-3) + var(--ui-space-2)); right: calc(var(--ui-space-3) + 32px + var(--ui-space-2)); z-index: 595; }
 #strip-top { display: none; }
@@ -424,6 +443,9 @@ html.tm-lay-top .tm-card { right: var(--panel-gap); bottom: calc(86px + env(safe
 .tm-ck-label { min-width: 96px; text-align: center; font-size: var(--ui-type-footnote-size); color: var(--ui-ink-2); font-variant-numeric: tabular-nums; }
 @media (min-width: 900px) { html.tm-has-clicker .tm-timeline #prev, html.tm-has-clicker .tm-timeline #next { display: none; } }
 #prev span, #next span { display: none; }
+/* On the overview the first press starts the trip, so Next says Start on every screen size. */
+.tm-timeline #next.tm-start { display: inline-flex; align-items: center; width: auto; padding: 0 8px 0 14px; border-radius: 999px; gap: 2px; flex-direction: row-reverse; font-size: 15px; font-weight: 600; background: var(--ui-accent); color: var(--ui-on-accent); }
+.tm-timeline #next.tm-start span { display: inline; }
 @media (max-width: 899px) {
   .tm-clicker { display: none !important; }
   /* On a phone the bar's own buttons say Back and Next. */
@@ -482,10 +504,13 @@ html.tm-lay-top .tm-card { right: var(--panel-gap); bottom: calc(86px + env(safe
    the photo fades in on top once it has arrived. Images inside get .ld when loaded (app.js). */
 .tm-ph { position: relative; display: block; overflow: hidden; isolation: isolate; background-color: var(--ui-fill); }
 .tm-ph::before { content: ""; position: absolute; inset: -12px; z-index: -1; background: var(--ph, none) center / cover; filter: blur(14px) saturate(1.1); opacity: 0.9; }
+/* The sheen slides by transform, which the compositor does alone; sliding the background repainted every waiting frame
+   on every animation frame. Once the photo is in, the blurred copy under it goes too, so scrolling paints no blurs. */
 .tm-ph::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
-  background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.22) 50%, transparent 65%) 0 0 / 250% 100%;
+  background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.22) 50%, transparent 65%);
   animation: tm-sheen 1.6s ease-in-out infinite; transition: opacity 300ms ease; }
 .tm-ph:has(img.ld)::after { opacity: 0; animation: none; }
+.tm-ph:has(img.ld)::before { display: none; }
 .tm-ph img { opacity: 0; transition: opacity 360ms ease, transform 600ms cubic-bezier(0.2, 0.7, 0.2, 1); transform: scale(1.015); }
 .tm-ph img.ld { opacity: 1; transform: none; }
 .tm-side-hero img { transition-duration: 160ms, 300ms; }
@@ -503,7 +528,7 @@ html.tm-lay-top .tm-card { right: var(--panel-gap); bottom: calc(86px + env(safe
 .tm-gallery .tm-ph img { border-radius: 0; background: none; }
 .tm-hero.tm-ph { aspect-ratio: 16 / 9; }
 .tm-hero.tm-ph img { width: 100%; height: 100%; object-fit: cover; }
-@keyframes tm-sheen { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@keyframes tm-sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
 /* Small touches: buttons give under a press, focus is always visible, panel content settles in, cards lift. */
 .tm-strip button, .tm-side-hero, .tm-photos-side button, .tm-hero-pick, .tm-vopt { transition: transform var(--ui-motion-standard), box-shadow var(--ui-motion-standard), border-color var(--ui-motion-standard); }
@@ -807,7 +832,7 @@ body.tm-editing-nomap .tm-browse { grid-template-columns: repeat(auto-fill, minm
 .tm-pick svg { width: 16px; height: 16px; flex: none; color: var(--ui-ink-2); transition: transform var(--ui-motion-fast, 0.15s); }
 .tm-pick[aria-expanded="true"] svg { transform: rotate(180deg); }
 .tm-pick:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
-.tm-picker { position: fixed; z-index: 850; top: calc(76px + env(safe-area-inset-top)); left: var(--ui-space-3); width: min(400px, calc(100vw - 2 * var(--ui-space-3))); max-height: min(70vh, 640px);
+.tm-picker { position: fixed; z-index: 850; top: calc(76px + env(safe-area-inset-top)); left: var(--ui-space-3); width: min(300px, calc(100vw - 2 * var(--ui-space-3))); max-height: min(70vh, 640px);
   display: flex; flex-direction: column; background: var(--ui-surface); border: 0.5px solid var(--ui-hairline); border-radius: var(--ui-radius-lg); box-shadow: 0 12px 40px rgb(0 0 0 / 0.16); overflow: hidden; }
 .tm-picker[hidden] { display: none; }
 .tm-picker-q { margin: var(--ui-space-3) var(--ui-space-3) 0; min-height: 44px; padding: 0 16px 0 36px; border: 0; border-radius: 999px; background: var(--ui-fill) no-repeat 12px 50% / 16px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E"); color: var(--ui-ink); font: inherit; font-size: 15px; }
@@ -828,6 +853,9 @@ body.tm-editing-nomap .tm-browse { grid-template-columns: repeat(auto-fill, minm
 .tm-trip-title { font-size: 15px; font-weight: 600; color: var(--ui-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tm-trip-meta { font-size: 13px; color: var(--ui-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tm-trip-new .tm-trip-title { color: var(--ui-accent); }
+/* The trip's year before its name (’24), quieter than the name so a list scans by year down the left. */
+.tm-trip-year { color: var(--ui-ink-2); font-variant-numeric: tabular-nums; }
+.tm-trip-row[aria-current="true"] .tm-trip-year { color: inherit; }
 @media (max-width: 520px) { .tm-picker { top: calc(68px + env(safe-area-inset-top)); left: var(--ui-space-2); right: var(--ui-space-2); width: auto; max-height: calc(100dvh - 160px); } }
 
 /* All trips on a globe (src/globe.js) */
@@ -838,18 +866,141 @@ body.tm-editing-nomap .tm-browse { grid-template-columns: repeat(auto-fill, minm
 .tm-globe .tm-globe-toggle[aria-pressed="true"] { color: var(--ui-on-accent); }
 .tm-globe-sheet, .tm-globe-tip { background: rgb(18 24 38 / 0.82); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border: 1px solid var(--ui-hairline); }
 .tm-globe[hidden] { display: none; }
+/* A reload of the home page shows the globe's dark space with the Hawalius loading mark, not the map, until the globe
+   is drawing, then fades into it (src/boot.js). Above the globe, so the globe's empty first moment
+   doesn't show either. The mark animates itself (public/_gate/loading.svg): the dots
+   travel along the route line to the destination, not a pulse or glow. */
+body::after { content: ""; position: fixed; inset: 0; z-index: 881; pointer-events: none; opacity: 0; visibility: hidden;
+  background: url("../_gate/loading.svg") no-repeat center / 96px 96px, #02040B;
+  transition: opacity 0.5s ease, visibility 0s 0.5s; }
+html.tm-home-boot body::after { opacity: 1; visibility: visible; transition: none; }
+@media (prefers-reduced-motion: reduce) { body::after { transition: none; } }
+/* The same loading mark wherever something takes a moment: in front of a line of text (Photo manager,
+   Find faces, Read numbers, a walkthrough getting ready), and over the map while a trip opens. Never a pulse or glow:
+   the mark's own route dots are the movement. */
+.tm-loading { display: inline-flex; align-items: center; gap: var(--ui-space-2); }
+.tm-loading::before { content: ""; flex: none; width: 28px; height: 28px; background: url("../_gate/loading.svg") no-repeat center / contain; }
+.tm-trip-loading { position: fixed; left: 50%; top: 50%; z-index: 700; width: 64px; height: 64px; margin: -32px 0 0 -32px; pointer-events: none;
+  background: url("../_gate/loading.svg") no-repeat center / contain; filter: drop-shadow(0 4px 14px rgb(0 0 0 / 0.35)); }
+.tm-trip-loading[hidden] { display: none; }
 .tm-globe canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 .tm-globe-bar { position: absolute; top: calc(var(--ui-space-3) + env(safe-area-inset-top)); left: var(--ui-space-3); right: var(--ui-space-3); display: flex; align-items: center; gap: var(--ui-space-2); flex-wrap: wrap; }
 .tm-globe-title { display: flex; flex-direction: column; margin-right: auto; padding-left: var(--ui-space-2); }
 .tm-globe-toggle { all: unset; cursor: pointer; min-height: 36px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--ui-ink-2); background: var(--ui-fill); display: inline-flex; align-items: center; }
 .tm-globe-toggle[aria-pressed="true"] { color: #fff; background: var(--ui-accent); }
+.tm-globe-toggle[hidden], .tm-globe-bar > [hidden] { display: none !important; }
 .tm-globe-toggle:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.tm-globe-toggle svg { width: 16px; height: 16px; margin-right: 6px; }
+/* My profile: the globe's top right (the globe is home, so no Close there). Your initial in a circle opens a menu of
+   your profile, the trips you share, and for admins the login codes, sign-ins and trips. */
+.tm-me-box { position: relative; }
+.tm-me-box[hidden] { display: none; }
+.tm-me { all: unset; cursor: pointer; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--ui-fill); color: var(--ui-ink); font-size: 15px; font-weight: 600; }
+.tm-me:hover, .tm-me[aria-expanded="true"] { background: var(--ui-accent); color: var(--ui-on-accent); }
+.tm-me:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.tm-me svg { width: 18px; height: 18px; }
+.tm-me-menu { position: absolute; z-index: 3; top: calc(100% + var(--ui-space-2)); right: 0; width: min(290px, calc(100vw - 24px)); max-height: calc(100dvh - 90px); overflow-y: auto; }
+.tm-globe .tm-me-menu { background: rgb(18 24 38 / 0.92); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.tm-me-menu[hidden] { display: none; }
+.tm-me-menu a, .tm-me-menu button { justify-content: flex-start; min-height: 44px; cursor: pointer; }
+.tm-me-menu a span, .tm-me-menu button span { display: grid; gap: 2px; min-width: 0; }
+.tm-me-menu small { font-size: 13px; color: var(--ui-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-me-who { display: grid; gap: 2px; padding: var(--ui-space-2) var(--ui-space-3); }
+.tm-me-who b { font-size: 15px; font-weight: 600; }
+.tm-me-who small { font-size: 13px; color: var(--ui-ink-2); }
+.tm-me-menu button { justify-content: space-between; }
+.tm-me-chev { flex: none; width: 16px; height: 16px; color: var(--ui-ink-3); }
+/* Each group's details: a sheet from the bottom on a phone, a centred card on a computer, over the globe. */
+.tm-me-scrim { z-index: 2000; }
+/* Over the globe it takes the globe's dark space colours; over the map, the app's own theme. */
+.tm-me-scrim.on-globe { color-scheme: dark; color: var(--ui-ink);
+  --ui-canvas: #0B0F1A; --ui-surface: #121826; --ui-fill: #FFFFFF1A; --ui-ink: #F2F2EF; --ui-ink-2: #B4BAC8; --ui-ink-3: #8C93A3;
+  --ui-hairline: #FFFFFF1F; --ui-accent: #F2A07B; --ui-on-accent: #1A0D06; }
+/* Login codes, My profile and People, shown in the pop-up (manage, src/app.js): the pages' own spacing tightened. */
+#me-pop-body .ui-page { max-width: none; margin: 0; padding: 0; }
+#me-pop-body .ui-page-head { margin-bottom: var(--ui-space-3); }
+#me-pop-body .hw-narrow { padding: var(--ui-space-4) 0; }
+#me-pop-body[aria-busy="true"] { opacity: 0.6; transition: opacity 0.2s 0.15s; }
+.tm-me-sheet .ui-sheet-bar #me-pop-back[hidden] { display: none; }
+.tm-me-scrim[hidden] { display: none; }
+.tm-me-sheet { max-width: 640px; }
+#me-pop-body:focus { outline: none; }
+@media (min-width: 900px) { .tm-me-sheet { width: min(640px, calc(100vw - 48px)); } }
+.tm-me-sheet .ui-sheet-body { padding-top: var(--ui-space-2); }
+.tm-me-sheet .ui-row { color: var(--ui-ink); }
+.tm-me-note { margin: var(--ui-space-3) var(--ui-space-2); }
+.tm-me-label { margin: var(--ui-space-5) var(--ui-space-2) var(--ui-space-2); }
+.tm-me-mcp { display: flex; align-items: center; gap: var(--ui-space-3); }
+.tm-me-mcp code { font-family: var(--ui-font-mono, ui-monospace, monospace); user-select: all; overflow-wrap: anywhere; }
+@media (min-width: 600px) {
+  .tm-me-scrim { align-items: center; justify-content: center; }
+  .tm-me-sheet { border-radius: var(--ui-radius-xl); max-height: 80vh; padding-bottom: 0; overflow: hidden; }
+  .tm-me-sheet .ui-sheet-body { padding-bottom: var(--ui-space-5); }
+}
+/* The World menu: how the globe looks, with a small ball for each. */
+.tm-globe-look-box { position: relative; }
+/* Your travels by year: pick the year to start from. */
+.tm-globe-years { width: min(320px, calc(100vw - 2 * var(--ui-space-3))); box-sizing: border-box; max-height: calc(100dvh - 90px); overflow-y: auto; }
+.tm-globe-years-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 0 var(--ui-space-2) var(--ui-space-2); }
+.tm-globe-years .tm-globe-yr { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 2px; border-radius: var(--ui-radius-sm, 8px); font-variant-numeric: tabular-nums; font-weight: 600; }
+.tm-globe-years .tm-globe-yr small { font-size: 10px; font-weight: 500; color: var(--ui-ink-3); }
+.tm-globe-years .tm-globe-yr-all { width: calc(100% - 2 * var(--ui-space-2)); margin: 0 var(--ui-space-2) 4px; display: flex; justify-content: space-between; font-weight: 600; }
+.tm-globe-years .tm-globe-yr-all small { color: var(--ui-ink-3); font-weight: 500; }
+.tm-globe .tm-style-menu { background: rgb(18 24 38 / 0.92); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.tm-swatch--globe { border-radius: 50%; }
+/* The menu's Trips and Countries visited: short headings and a grid of small choices, so it stays one menu. */
+#globe-looks { width: min(392px, calc(100vw - 2 * var(--ui-space-3))); box-sizing: border-box; max-height: calc(100dvh - 90px); overflow-y: auto; overflow-x: hidden; padding-bottom: var(--ui-space-1); }
+.tm-globe-menu-head { margin: var(--ui-space-2) var(--ui-space-3) 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ui-ink-3); }
+.tm-globe-opts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 0 var(--ui-space-2) var(--ui-space-2); }
+.tm-style-menu .tm-globe-opt { flex-direction: column; justify-content: center; align-items: center; gap: 6px; min-width: 0; min-height: 62px; padding: 8px 2px; font-size: 12px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--ui-ink-2); border-radius: var(--ui-radius-sm, 8px); }
+.tm-style-menu .tm-globe-opt[aria-checked="true"] { color: var(--ui-ink); background: var(--ui-fill); box-shadow: inset 0 0 0 1px var(--ui-accent); }
+/* Colour swatches for the trips and the countries. */
+.tm-globe-colours { display: flex; align-items: center; gap: 8px; padding: 2px var(--ui-space-3) var(--ui-space-2); }
+.tm-globe-hex { display: flex; align-items: center; gap: 6px; margin-left: auto; height: 26px; padding: 0 8px 0 4px; border-radius: 999px; background: var(--ui-fill); box-shadow: inset 0 0 0 1px var(--ui-hairline); cursor: text; }
+.tm-globe-hex.is-on { box-shadow: inset 0 0 0 1px var(--c); }
+.tm-globe-hex i { width: 18px; height: 18px; border-radius: 50%; background: var(--c, transparent); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.25); }
+.tm-globe-hex:not(.is-on) i { background: conic-gradient(#F2A07B, #E2C48C, #A4C49E, #80B6CC, #B8A4D4, #F2A07B); }
+.tm-globe-hex input { width: 64px; padding: 0; border: 0; background: none; color: var(--ui-ink); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; text-transform: uppercase; outline: none; }
+.tm-globe-hex input::placeholder { text-transform: none; color: var(--ui-ink-3); }
+.tm-style-menu .tm-globe-colour { flex: none; width: 24px; height: 24px; min-height: 0; padding: 0; border-radius: 50%; background: radial-gradient(circle at 35% 35%, var(--c), var(--d)); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.15); cursor: pointer; }
+.tm-style-menu .tm-globe-colour[aria-checked="true"] { background: radial-gradient(circle at 35% 35%, var(--c), var(--d)); box-shadow: 0 0 0 2px var(--ui-surface), 0 0 0 4px var(--c); }
+.tm-globe-opt-icon { width: 30px; height: 20px; border-radius: 6px; background: #0B1A30 no-repeat center / contain; }
+.tm-globe-opt--trips-routes { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Cpath d='M4 15 11 9l7 3 8-7' fill='none' stroke='%23FFC9A8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='26' cy='5' r='2.2' fill='%23F2A07B'/%3E%3C/svg%3E"); }
+.tm-globe-opt--trips-arcs { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Cpath d='M4 16Q15 -3 26 16' fill='none' stroke='%23FFC9A8' stroke-width='1.6' stroke-linecap='round'/%3E%3Ccircle cx='4' cy='16' r='1.8' fill='%23F2A07B'/%3E%3Ccircle cx='26' cy='16' r='1.8' fill='%23F2A07B'/%3E%3C/svg%3E"); }
+.tm-globe-opt--trips-pins { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Ccircle cx='9' cy='11' r='3' fill='%23F2A07B' stroke='%23fff' stroke-width='1'/%3E%3Ccircle cx='21' cy='8' r='3' fill='%23F2A07B' stroke='%23fff' stroke-width='1'/%3E%3C/svg%3E"); }
+.tm-globe-opt--spin-slow, .tm-globe-opt--spin-medium, .tm-globe-opt--spin-fast { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Ccircle cx='15' cy='10' r='6' fill='%23234E7A' stroke='%23A9C8E8' stroke-width='1'/%3E%3Cpath d='M7 4.5Q15 1 23 4.5' fill='none' stroke='%23FFC9A8' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.tm-globe-opt--spin-medium { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Ccircle cx='15' cy='10' r='6' fill='%23234E7A' stroke='%23A9C8E8' stroke-width='1'/%3E%3Cpath d='M7 4.5Q15 1 23 4.5M5 8Q4 5 7 4.5' fill='none' stroke='%23FFC9A8' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.tm-globe-opt--spin-fast { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Ccircle cx='15' cy='10' r='6' fill='%23234E7A' stroke='%23A9C8E8' stroke-width='1'/%3E%3Cpath d='M7 4.5Q15 1 23 4.5M5 8Q4 5 7 4.5M25 12Q26 15 23 15.5' fill='none' stroke='%23FFC9A8' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.tm-globe-opt--spin-none { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Ccircle cx='15' cy='10' r='6' fill='%23234E7A' stroke='%23A9C8E8' stroke-width='1'/%3E%3C/svg%3E"); }
+.tm-globe-opt--trips-off, .tm-globe-opt--countries-off { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Ccircle cx='15' cy='10' r='6' fill='none' stroke='%238C93A3' stroke-width='1.4'/%3E%3Cpath d='M10.5 14.5l9-9' stroke='%238C93A3' stroke-width='1.4'/%3E%3C/svg%3E"); }
+.tm-globe-opt--space-plain { background: radial-gradient(circle at 50% 40%, #0B1530, #02040B); }
+.tm-globe-opt--space-stars { background: radial-gradient(circle, #fff 0 0.7px, transparent 1px) 0 0 / 7px 6px, #050A18; }
+.tm-globe-opt--space-milky { background: linear-gradient(160deg, transparent 30%, rgb(215 205 240 / 0.45) 48%, transparent 66%), radial-gradient(circle, #fff 0 0.6px, transparent 1px) 0 0 / 6px 5px, #050A18; }
+.tm-globe-opt--space-warp { background-color: #050A18; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Cg stroke='%23CFE0FF' stroke-width='.9' stroke-linecap='round'%3E%3Cpath d='M12 8 6 4M18 8l6-4M12 12l-6 4M18 12l6 4M15 7V2M15 13v5'/%3E%3C/g%3E%3Cpath d='M19 10l-5 2.4 1.2-2.4-1.2-2.4z' fill='%23E4EAF4'/%3E%3C/svg%3E"); }
+.tm-globe-opt--space-hyper { background: radial-gradient(circle at 78% 30%, #FFE8C0 0 2px, rgb(255 200 140 / 0.5) 3px, transparent 7px), repeating-conic-gradient(from 0deg at 50% 50%, rgb(200 220 255 / 0.55) 0 2deg, transparent 2deg 18deg), radial-gradient(circle at 50% 50%, #1A2A70, #050A18 70%); }
+.tm-globe-opt--countries-fill { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Cpath d='M7 6l9-2 7 5-3 7-10 0z' fill='%23D65A28' fill-opacity='.7' stroke='%23F2A07B' stroke-width='1.2'/%3E%3C/svg%3E"); }
+.tm-globe-opt--countries-outline { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Cpath d='M7 6l9-2 7 5-3 7-10 0z' fill='none' stroke='%23FFC9A8' stroke-width='1.4'/%3E%3C/svg%3E"); }
+.tm-globe-opt--countries-glow { background-image: radial-gradient(ellipse 45% 50% at 50% 50%, #FF9A5A 0, rgb(255 140 70 / 0.35) 55%, transparent 100%); }
+.tm-globe-opt--countries-raised { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Cpath d='M8 8l9-2 7 5-3 7-10 0z' fill='%23000' fill-opacity='.55'/%3E%3Cpath d='M6 5l9-2 7 5-3 7-10 0z' fill='%23E07A4A' stroke='%23FFE1C8' stroke-width='.8'/%3E%3C/svg%3E"); }
+/* Trips off: just the Earth, so the trip list goes too. */
+/* Trips set to Off in the Globe editor only takes the routes and pins off the globe: the list stays, so you can still
+   open a trip. */
+.tm-swatch--real { background: radial-gradient(circle at 35% 30%, #9CC3E8 0, #2E6FA8 30%, #0E3C6E 62%, #04142A 100%); }
+.tm-swatch--real::after { content: ""; display: block; width: 100%; height: 100%; border-radius: 50%; background: radial-gradient(circle at 60% 40%, #6E8F4E 0 18%, transparent 19%), radial-gradient(circle at 30% 65%, #8A7A52 0 14%, transparent 15%); }
+.tm-swatch--day { background: radial-gradient(circle at 45% 40%, #BFE0FF 0, #4A8FCC 40%, #1C5A94 85%, #0E3C6E 100%); }
+.tm-swatch--day::after { content: ""; display: block; width: 100%; height: 100%; border-radius: 50%; background: radial-gradient(circle at 60% 40%, #86A963 0 18%, transparent 19%), radial-gradient(circle at 30% 65%, #A8956A 0 14%, transparent 15%); }
+.tm-swatch--lights { background: radial-gradient(circle at 40% 40%, #F7D58A 0 3%, transparent 4%), radial-gradient(circle at 62% 55%, #F2B45A 0 4%, transparent 5%), radial-gradient(circle at 35% 66%, #F2B45A 0 3%, transparent 4%), radial-gradient(circle at 55% 30%, #E9A64A 0 3%, transparent 4%), radial-gradient(circle at 50% 50%, #0A1430 0, #04081A 70%, #1E3A7A 100%); }
+.tm-swatch--dots { background: radial-gradient(circle, #6FD6FF 0 1.4px, transparent 1.8px) 0 0 / 5px 5px, radial-gradient(circle at 50% 50%, #0B2238 0, #050E1A 80%, #2A7FA8 100%); }
+.tm-swatch--drawn { background: linear-gradient(135deg, #557A63 50%, #2A6B9C 50%); }
 .tm-globe-tip { position: absolute; z-index: 2; transform: translate(-50%, calc(-100% - 16px)); display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 6px; border-radius: 14px; background: var(--ui-surface); box-shadow: 0 8px 28px rgb(0 0 0 / 0.18); pointer-events: none; white-space: nowrap; }
 .tm-globe-tip[hidden] { display: none; }
 .tm-globe-tip img { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; }
 .tm-globe-tip span { display: flex; flex-direction: column; }
 .tm-globe-tip strong { font-size: 15px; color: var(--ui-ink); }
 .tm-globe-tip small { font-size: 13px; color: var(--ui-ink-2); }
+/* A country you've been to: its name, the years, days, photos and distance, and the trips there. */
+.tm-globe-tip-country { padding: 10px 14px; max-width: min(340px, calc(100vw - 16px)); white-space: normal; }
+.tm-globe-tip-country span { gap: 2px; }
 .tm-globe-sheet { position: absolute; top: calc(72px + env(safe-area-inset-top)); right: var(--ui-space-3); bottom: var(--ui-space-3); width: min(360px, calc(100vw - 2 * var(--ui-space-3))); display: flex; flex-direction: column; gap: var(--ui-space-2); padding: var(--ui-space-4); border-radius: var(--ui-radius-lg); background: var(--ui-surface); box-shadow: 0 12px 40px rgb(0 0 0 / 0.16); }
 .tm-globe-sheet[hidden] { display: none; }
 .tm-globe-sheet .tm-picker-q { margin: 0; }
@@ -879,16 +1030,117 @@ body.tm-editing-nomap .tm-browse { grid-template-columns: repeat(auto-fill, minm
 .tm-globe-time { position: absolute; left: 50%; bottom: calc(var(--ui-space-5) + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(560px, calc(100vw - 2 * var(--ui-space-4))); display: flex; flex-direction: column; align-items: center; gap: var(--ui-space-1); pointer-events: none; }
 .tm-globe-time[hidden] { display: none; }
 .tm-globe-year { font-size: clamp(44px, 9vw, 84px); font-weight: 700; letter-spacing: -0.02em; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 0 32px rgb(242 160 123 / 0.55); }
-.tm-globe-new { min-height: 20px; font-size: 15px; color: var(--ui-ink-2); text-align: center; }
+.tm-globe-new { min-height: 20px; font-size: 15px; color: var(--ui-ink-2); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 2px; text-shadow: 0 1px 12px rgb(0 0 0 / 0.6); }
+.tm-globe-new b { color: #fff; font-weight: 600; }
+.tm-globe-new strong { font-size: 22px; font-weight: 700; color: #fff; }
+.tm-globe-new small { font-size: 13px; }
+/* The tour's photos, beside the globe (left of it on a wide screen, above it on a phone): one at a time, at its own
+   shape, fading and drifting in as the last one fades out. */
+.tm-globe-shots { position: absolute; left: var(--ui-space-5); top: 50%; width: min(32vw, 480px); height: min(64vh, 620px); transform: translateY(-50%); pointer-events: none; }
+.tm-globe-shot { position: absolute; inset: 0; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--ui-space-2); opacity: 0; transform: scale(0.97) translateY(8px); transition: opacity 1.2s ease, transform 4s ease-out; }
+.tm-globe-shot.on { opacity: 1; transform: none; }
+.tm-globe-shot.out { opacity: 0; transform: scale(1.02); transition: opacity 1.2s ease, transform 1.2s ease; }
+.tm-globe-shot-img { display: block; overflow: hidden; border-radius: var(--ui-radius-lg); box-shadow: 0 18px 60px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.08); max-width: 100%; max-height: calc(100% - 32px); }
+.tm-globe-shot.wide .tm-globe-shot-img { width: 100%; }
+.tm-globe-shot.tall .tm-globe-shot-img { height: calc(100% - 32px); }
+.tm-globe-shot:not(.wide):not(.tall) .tm-globe-shot-img { width: 100%; aspect-ratio: 4 / 3; }
+.tm-globe-shot-img img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tm-globe-shot figcaption { font-size: 13px; font-weight: 600; color: #fff; opacity: 0.85; text-shadow: 0 1px 10px rgb(0 0 0 / 0.7); }
+@media (max-width: 759px) {
+  .tm-globe-shots { left: var(--ui-space-3); right: var(--ui-space-3); top: calc(176px + env(safe-area-inset-top)); width: auto; height: 26dvh; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .tm-globe-shot, .tm-globe-shot.on, .tm-globe-shot.out { transform: none; transition: opacity 0.4s; } }
+/* Travel stats: a floating box at the bottom right, there only while Countries visited is on (it floats up, and back
+   down when it goes). On the tour it is quieter: no box, just the numbers counting up. */
+.tm-globe-stats { position: absolute; right: var(--ui-space-4); bottom: calc(var(--ui-space-4) + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: var(--ui-space-2); min-width: 220px; padding: var(--ui-space-3) var(--ui-space-4); border-radius: var(--ui-radius-lg); background: rgb(18 24 38 / 0.86); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border: 1px solid var(--ui-hairline); box-shadow: 0 12px 40px rgb(0 0 0 / 0.3); opacity: 0; transform: translateY(24px); pointer-events: none; visibility: hidden; transition: opacity 0.5s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 0.6s, background 0.6s, box-shadow 0.6s; }
+.tm-globe-stats.on { opacity: 1; transform: none; visibility: visible; transition: opacity 0.5s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s, background 0.6s, box-shadow 0.6s; }
+.tm-globe-stats.cta { pointer-events: auto; max-width: 320px; }
+.tm-globe-stats.cta #globe-stats-body { display: block; }
+.tm-globe-cta { display: flex; flex-direction: column; gap: var(--ui-space-3); }
+.tm-globe-cta p { margin: 0; font-size: 15px; color: var(--ui-ink-2); }
+/* On a phone the trip list sits at the bottom, so the call to action sits under the top bar instead. */
+@media (max-width: 520px) { .tm-globe-stats.cta { top: calc(132px + env(safe-area-inset-top)); bottom: auto; max-width: none; } }
+.tm-globe-cta-go { align-self: flex-start; gap: var(--ui-space-2); }
+.tm-globe-cta-go svg { width: 16px; height: 16px; }
+.tm-globe-stats-head { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ui-ink-3, var(--ui-ink-2)); }
+#globe-stats-body { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline; gap: 6px 10px; }
+.tm-globe-stat { display: contents; font-size: 13px; color: var(--ui-ink-2); }
+.tm-globe-stat > span { font-size: 13px; color: var(--ui-ink-2); }
+.tm-globe-stat .tm-globe-stat-s { display: none; }
+.tm-globe-stat strong { font-size: 17px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+.tm-globe-stat small { font-size: 12px; opacity: 0.8; }
+.tm-globe-stat > .tm-globe-stat-up { font-size: 12px; font-weight: 600; color: var(--ui-accent); font-variant-numeric: tabular-nums; }
+.tm-globe-stat > .tm-globe-stat-same { font-size: 12px; color: var(--ui-ink-3); white-space: nowrap; }
+.tm-globe-stat sub { font-size: 0.75em; }
+/* The CO2 opens Home country: pointing at it, tapping it or K. The box lets the globe be dragged under it, so only
+   this row takes the pointer. */
+.tm-globe-stats.on .tm-globe-stat-co2 > * { pointer-events: auto; cursor: pointer; }
+.tm-globe-stat-co2 > .tm-globe-stat-l, .tm-globe-stat-co2 > .tm-globe-stat-s { text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: var(--ui-ink-3); }
+.tm-globe-home { position: absolute; right: var(--ui-space-4); bottom: calc(var(--ui-space-4) + env(safe-area-inset-bottom) + var(--tm-stats-h, 260px) + 8px); width: min(360px, calc(100vw - 2 * var(--ui-space-4))); max-height: min(60dvh, calc(100dvh - var(--tm-stats-h, 260px) - 120px)); overflow: auto; display: flex; flex-direction: column; gap: var(--ui-space-2); padding: var(--ui-space-3) var(--ui-space-4); border-radius: var(--ui-radius-lg); background: rgb(18 24 38 / 0.94); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border: 1px solid var(--ui-hairline); box-shadow: 0 12px 40px rgb(0 0 0 / 0.3); color: var(--ui-ink); z-index: 6; }
+@media (max-width: 759px) { .tm-globe-home { left: var(--ui-space-3); right: var(--ui-space-3); width: auto; max-height: 50dvh; } }
+.tm-globe-home[hidden] { display: none; }
+.tm-home-row { display: flex; align-items: center; gap: var(--ui-space-2); font-size: 13px; color: var(--ui-ink-2); }
+.tm-home-row label { display: flex; align-items: center; gap: 6px; }
+.tm-home-row .tm-globe-ysel { width: 76px; height: 44px; font-size: 15px; }
+.tm-home-pick { flex: 1; min-width: 0; height: 44px; font: inherit; font-size: 15px; color: inherit; background: var(--ui-fill); border: 1px solid var(--ui-hairline); border-radius: var(--ui-radius-md); padding: 0 var(--ui-space-2); }
+.tm-home-add { align-self: flex-start; }
+.tm-home-sum { margin: 0; padding-top: var(--ui-space-2); border-top: 1px solid var(--ui-hairline); font-size: 13px; color: var(--ui-ink-2); }
+.tm-home-sum sub { font-size: 0.75em; }
+.tm-home-guess { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.tm-home-guess li { display: flex; justify-content: space-between; gap: var(--ui-space-3); font-size: 13px; color: var(--ui-ink-2); }
+.tm-home-guess li > span:last-child { color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tm-home-guess small { color: var(--ui-ink-3); }
+/* How far by each way of travelling. */
+.tm-globe-modes { display: flex; flex-direction: column; gap: 6px; padding-top: var(--ui-space-2); border-top: 1px solid var(--ui-hairline); }
+.tm-globe-modes-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; gap: 2px; }
+.tm-globe-modes-bar span { min-width: 3px; }
+.tm-globe-modes ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; max-width: 300px; }
+.tm-globe-modes li { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ui-ink-2); }
+.tm-globe-modes li span { color: #fff; font-variant-numeric: tabular-nums; }
+.tm-globe-modes i { width: 8px; height: 8px; border-radius: 2px; }
+.tm-globe-modes .by-flight { background: var(--ui-accent); }
+.tm-globe-modes .by-campervan { background: var(--ui-warn); }
+.tm-globe-modes .by-car { background: var(--ui-bad); }
+.tm-globe-modes .by-ev { background: var(--ui-good); }
+.tm-globe-modes .by-train { background: var(--ui-info); }
+.tm-globe-modes .by-bus { background: var(--ui-ink-2); }
+.tm-globe-modes .by-ferry { background: color-mix(in srgb, var(--ui-info) 50%, #fff); }
+.tm-globe-modes .by-walk, .tm-globe-modes .by-other { background: var(--ui-ink-3); }
+/* On the tour it stays a solid panel. */
+.tm-globe-stats.touring { background: rgb(10 14 24 / 0.8); }
+.tm-globe-stats.touring .tm-globe-stat strong { font-size: 15px; }
+/* On the tour the list of trips fades away. */
+.tm-globe .tm-globe-trips { transition: opacity 0.6s ease, transform 0.6s ease, visibility 0s; }
+.tm-globe.touring .tm-globe-trips { opacity: 0; transform: translateX(-16px); pointer-events: none; visibility: hidden; transition: opacity 0.6s ease, transform 0.6s ease, visibility 0s 0.6s; }
+@media (max-width: 759px) {
+  .tm-globe-stats { left: var(--ui-space-3); right: var(--ui-space-3); min-width: 0; padding: var(--ui-space-2) var(--ui-space-3); }
+  /* A phone: four short columns, each a number over a short label, with what the year added beside the number. */
+  #globe-stats-body { grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 6px 8px; }
+  .tm-globe-modes ul { max-width: none; }
+  .tm-globe-stats.touring #globe-stats-modes { display: none; }
+  .tm-globe-stat { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; justify-content: start; align-items: baseline; column-gap: 4px; }
+  .tm-globe-stat strong { font-size: 15px; grid-column: 1; grid-row: 1; white-space: nowrap; }
+  .tm-globe-stat > .tm-globe-stat-up, .tm-globe-stat > .tm-globe-stat-same { grid-column: 2; grid-row: 1; font-size: 11px; }
+  .tm-globe-stat > .tm-globe-stat-l { display: none; }
+  .tm-globe-stat > .tm-globe-stat-s { display: block; grid-column: 1 / -1; grid-row: 2; font-size: 11px; white-space: nowrap; }
+  /* On a phone's tour the stats sit just above the year and its controls. */
+  .tm-globe-stats.touring { bottom: calc(var(--ui-space-5) + env(safe-area-inset-bottom) + var(--tm-time-h, 160px) + 8px); padding: 0; }
+  .tm-globe-stats.touring .tm-globe-stats-head { display: none; }
+}
 .tm-globe-scrub { display: flex; align-items: center; gap: var(--ui-space-2); width: 100%; pointer-events: auto; }
 .tm-globe-scrub input { flex: 1; accent-color: var(--ui-accent); }
 @media (max-width: 520px) { .tm-globe-sheet { top: auto; left: var(--ui-space-2); right: var(--ui-space-2); width: auto; height: 60dvh; } }
 @media (max-width: 520px) {
   .tm-globe-bar .tm-globe-title { order: 0; }
-  .tm-globe-bar #globe-close { order: 1; }
-  .tm-globe-bar #globe-shade { order: 2; }
+  /* The title and your profile share the first row; everything else wraps below. */
+  .tm-globe-bar #me-box { order: 0; }
+  .tm-globe-bar .tm-globe-look-box, .tm-globe-bar #globe-photos { order: 2; }
   .tm-globe-bar #globe-edit { order: 3; }
-  .tm-globe-bar #globe-shade, .tm-globe-bar #globe-edit { margin-top: var(--ui-space-1); }
+  .tm-globe-bar #globe-edit { margin-top: var(--ui-space-1); }
+  /* The World button is its globe alone on a phone, to keep the second row short. */
+  #globe-look-name { display: none; }
+  #globe-look { padding: 0 11px; }
+  #globe-look svg { margin-right: 0; }
   .tm-globe-bar::after { content: ""; order: 1; flex-basis: 100%; }
 }
 /* A real progress bar while photos are read or uploaded. */
@@ -933,7 +1185,7 @@ body.tm-editing-nomap .tm-browse { grid-template-columns: repeat(auto-fill, minm
 /* Edit trip > Best photos (src/editor.js bestSection) */
 .tm-best-row { gap: var(--ui-space-3); }
 .tm-best-row input[type="range"] { flex: 0 1 160px; min-width: 96px; accent-color: var(--ui-accent); min-height: 44px; }
-.tm-best-n { flex: none; width: 2.5em; text-align: right; font: 400 15px/1.4 var(--ui-font-sans); font-variant-numeric: tabular-nums; color: var(--ui-ink-2); }
+.tm-best-n { flex: none; min-width: 2.5em; white-space: nowrap; text-align: right; font: 400 15px/1.4 var(--ui-font-sans); font-variant-numeric: tabular-nums; color: var(--ui-ink-2); }
 .tm-best-people { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); margin: 0 var(--ui-space-1); }
 .tm-best-person { width: 56px; height: 56px; padding: 0; border: 2px solid transparent; border-radius: 50%; background: var(--ui-fill); cursor: pointer; overflow: hidden; }
 .tm-best-person img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .55; }
@@ -966,8 +1218,11 @@ body.tm-editing-nomap .tm-browse { grid-template-columns: repeat(auto-fill, minm
 .tm-pm { position: fixed; inset: 0; z-index: 1300; display: flex; flex-direction: column; background: var(--ui-canvas); color: var(--ui-ink); }
 .tm-pm[hidden] { display: none; }
 .tm-pm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2) var(--ui-space-3); padding: var(--ui-space-3) var(--ui-space-4); padding-top: max(var(--ui-space-3), env(safe-area-inset-top)); background: var(--ui-surface); border-bottom: 1px solid var(--ui-hairline); }
-.tm-pm-back { min-height: 36px; background: var(--ui-fill); color: var(--ui-ink); padding-left: 8px; }
+/* Back to the globe stands out: the accent colour, with a globe. */
+.tm-pm-back { min-height: 36px; background: var(--ui-accent); color: var(--ui-on-accent); font-weight: 600; padding-left: 8px; gap: 6px; }
+.tm-pm-back:hover { opacity: 0.9; }
 .tm-pm-back svg { width: 18px; height: 18px; }
+.tm-pm-back .tm-pm-back-globe { margin-left: -4px; }
 .tm-pm-title { margin: 0; font-size: 18px; }
 .tm-pm-scope { height: 36px; max-width: 220px; font-weight: 600; }
 .tm-pm-q { flex: 1 1 220px; min-height: 36px; font-size: 16px; }
@@ -984,7 +1239,7 @@ body.tm-editing-nomap .tm-browse { grid-template-columns: repeat(auto-fill, minm
 .tm-pm-row:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
 .tm-pm-row[aria-pressed="true"] { background: var(--ui-surface); font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--ui-ink); }
 /* People in the Photo manager: the editor's person head, with a shorter name field and Dismiss beside it. */
-.tm-pm-main .tm-person-field { flex: 0 1 320px; }
+.tm-pm-main .tm-person-field { flex: 0 1 320px; min-width: min(100%, 220px); }
 .tm-person-head .tm-pm-dismiss { flex-basis: auto; padding-left: var(--ui-space-2); }
 .tm-pm-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--ui-ink); }
 .tm-pm-dates { display: grid; gap: var(--ui-space-2); }
@@ -995,9 +1250,9 @@ body.tm-editing-nomap .tm-browse { grid-template-columns: repeat(auto-fill, minm
 .tm-pm-by .ui-segmented > [aria-pressed="true"] { background: var(--ui-surface); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.04); }
 .tm-pm-by .ui-segmented > * { padding: 0 var(--ui-space-3); }
 .tm-pm-group { margin-bottom: var(--ui-space-6, 28px); }
-.tm-pm-ghead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--ui-space-3); margin-bottom: var(--ui-space-3); }
+.tm-pm-ghead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--ui-space-3); margin-bottom: var(--ui-space-3); }
 .tm-pm-ghead h3 { margin: 0; font-size: 17px; }
-.tm-pm-links { margin-left: auto; display: inline-flex; gap: var(--ui-space-1); }
+.tm-pm-links { margin-left: auto; display: inline-flex; align-items: center; gap: var(--ui-space-2); }
 .tm-pm-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); padding-bottom: 0; }
 .tm-pm-grid .tm-browse-card { position: relative; }
 .tm-pm-grid .tm-browse-card.on .tm-browse-img { box-shadow: 0 0 0 3px var(--ui-accent); }
@@ -1016,3 +1271,238 @@ body.tm-editing-nomap .tm-browse { grid-template-columns: repeat(auto-fill, minm
   .tm-pm-title { display: none; }
   .tm-pm-by { margin-left: 0; }
 }
+
+/* ---------- Phones ----------
+   Nothing may push the page sideways or let it zoom: the page itself never moves, only the map and the photo line. */
+html, body { overscroll-behavior: none; }
+@media (max-width: 899px) {
+  html, body { position: fixed; inset: 0; width: 100%; overflow: clip; touch-action: pan-x pan-y; }
+  /* Typing in a box under 16px makes iOS zoom the page in, and it stays zoomed. */
+  input, select, textarea, .tm-country-years { font-size: max(16px, 1em); }
+  .tm-globe-ysel { font-size: 22px; }
+}
+/* The top bar on a narrow map: Photo manager and Edit become round icons, so the trip's name keeps its room. */
+@container (max-width: 560px) {
+  .tm-bar .tm-top { gap: var(--ui-space-2); }
+  .tm-bar .tm-head { min-width: 72px; }
+  .tm-bar .tm-top > .ui-button--icon, .tm-bar .tm-top > .tm-pill-icon { flex: none; width: 40px; height: 40px; min-height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
+  .tm-bar .tm-top > .tm-pill-icon span, .tm-bar .tm-top > .ui-button--icon span { display: none; }
+  .tm-bar .tm-top > .tm-pill-icon svg { width: 18px; height: 18px; }
+}
+@container (max-width: 360px) { #guide-open { display: none; } }
+
+@media (max-width: 899px) {
+  /* The photo line on a phone: the chosen photo in the middle, the ones before and after smaller either side, and a
+     swipe moves along one at a time. */
+  .tm-strip { left: 0; right: 0; }
+  /* The line itself takes touches on a phone: iOS will not scroll a box that has pointer-events: none, even when the
+     finger is on a photo inside it, so a thumb swipe did nothing. */
+  .tm-strip .tm-reel { align-items: center; scroll-snap-type: x mandatory; scroll-padding: 0; padding: 0; pointer-events: auto; touch-action: pan-x; -webkit-overflow-scrolling: touch; }
+  .tm-strip .tm-reel::before, .tm-strip .tm-reel::after { content: ""; flex: none; width: calc(50% - var(--ui-space-2)); }
+  /* Every photo has the same full size here; app.js (reelLens) scales each by how far it is from the middle. */
+  .tm-strip .tm-ri, .tm-strip .tm-ri.on { height: 100%; max-width: 78%; scroll-snap-align: center; transform-origin: 50% 50%; will-change: transform; }
+  .tm-strip .tm-ri.on img { animation: none; }
+  .tm-strip .tm-cap { left: 50%; transform: translateX(-50%); }
+  /* The photos' own buttons stay on screen and work with one tap: full screen, and hide. */
+  .tm-strip-ctl { top: calc(var(--bar-b, 124px) + var(--ui-space-2) + 6px); right: var(--ui-space-3); }
+  .tm-strip-ctl:not(.min) { opacity: 1; pointer-events: auto; }
+  #strip-side, #strip-top, .tm-strip-ctl.side #strip-top { display: none; }
+  .tm-strip-hide span { display: none; }
+  .tm-strip-hide { padding: 0 var(--ui-space-2); }
+  .tm-strip-ctl.min #strip-full { display: none; }
+  .tm-strip-ctl:not(.min) .tm-strip-btn { min-width: 32px; height: 32px; padding: 0 var(--ui-space-1); }
+  /* With the place card on screen, the tucked-away sheet hides fully behind the bottom bar and the card sits just above
+     it: the card is the way into the stories (a tap or a swipe up), so no empty strip of sheet shows between them. */
+  html:has(#card:not([hidden])) .tm-panel.collapsed { transform: translateY(calc(100% - 64px - env(safe-area-inset-bottom))); }
+  html:has(#card:not([hidden])):has(.tm-panel.collapsed) .tm-card { bottom: calc(74px + env(safe-area-inset-bottom) + var(--ui-space-2)); }
+  /* The place card can be swiped sideways to the next or last stop, and up to read the stories. */
+  .tm-card { touch-action: pan-y; transition: transform 180ms ease-out, opacity 180ms ease-out; }
+  .tm-card.tm-swiping { transition: none; }
+}
+@media (min-width: 900px) { #strip-full { display: none; } }
+@media (prefers-reduced-motion: reduce) { .tm-card { transition: none; } }
+
+/* ---------- Phones: one row at the top ----------
+   New trip lives in the trip list (and N), the three stepping modes and Map or Satellite share one round button in
+   the top bar, and the room this frees goes to the photos. */
+@media (max-width: 899px) {
+  #guide-open, .tm-bar .tm-style-box { display: none; }
+  .tm-bar-in { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head"; }
+  .tm-top > .tm-views { flex: none; }
+  .tm-top .tm-steps-pick { width: 40px; height: 40px; padding: 0; justify-content: center; border: 0; box-shadow: none; background: var(--ui-fill); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .tm-top .tm-steps-pick span, .tm-top .tm-steps-pick .tm-chev { display: none; }
+  .tm-top .tm-steps-menu { left: auto; right: calc(-1 * var(--ui-space-2)); transform: none; }
+  /* Bigger photos by default, now there is room. */
+  .tm-strip { height: max(190px, 34vh); }
+  /* Full screen: a bigger close button, and a swipe down also closes. */
+  .tm-lb-close { width: 48px; height: 48px; min-height: 48px; }
+}
+@media (min-width: 900px) { .tm-menu-sat { display: none !important; } }
+@container (max-width: 340px) { #globe-open { display: none; } }
+
+/* A photo that is a copy of, or looks like, another in the trip (editor.js twinTag) */
+.tm-tag-twin { border: 0; cursor: pointer; font: inherit; font-size: 12px; font-weight: 500; background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-surface)); color: var(--ui-ink); }
+.tm-tag-twin:hover { background: color-mix(in srgb, var(--ui-accent) 22%, var(--ui-surface)); }
+.tm-tag-twin:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+
+/* Automatic clean-up (src/cleanup.js) and People's name field and chosen photos */
+.tm-pm-tools { padding-bottom: var(--ui-space-2); border-bottom: 1px solid var(--ui-hairline); margin-bottom: var(--ui-space-2); }
+.tm-cu { max-width: 720px; }
+.tm-cu .ui-group { margin-bottom: var(--ui-space-3); }
+.tm-cu .ui-segmented { flex: none; }
+.tm-cu .ui-segmented > [aria-pressed="true"] { background: var(--ui-surface); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.04); }
+.tm-pm-main .tm-hint { margin-left: 0; margin-right: 0; }
+.tm-cu-run > span { color: var(--ui-ink-2); font-size: 13px; }
+.tm-cu-run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2) var(--ui-space-3); margin: var(--ui-space-2) 0 var(--ui-space-4); max-width: 720px; }
+.tm-enter-wrap { position: relative; display: flex; align-items: center; flex: 1; min-width: 0; }
+/* Room for the placeholder ("Who is this?"); the right padding only while the Enter key shows. */
+.tm-enter-wrap input { flex: 1; min-width: 14ch; }
+.tm-enter-wrap:has(.tm-enter:not([hidden])) input { padding-right: 44px; }
+.tm-clash { margin-top: 0; }
+.tm-clash .tm-face { width: 40px; height: 40px; }
+.tm-split { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2); }
+.tm-split .tm-split-name { flex: 1 1 160px; max-width: 220px; }
+.tm-clash > span:nth-child(2) { flex: 1 1 220px; }
+.tm-enter { all: unset; box-sizing: border-box; position: absolute; right: 6px; top: 50%; transform: translateY(-50%); min-width: 32px; height: 28px; padding: 0 8px; border-radius: 6px; display: grid; place-items: center; font-size: 15px; color: var(--ui-ink-2); background: var(--ui-fill); cursor: pointer; }
+.tm-enter:hover { color: var(--ui-ink); }
+.tm-enter:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
+.tm-enter[hidden] { display: none; }
+img.tm-cover { transform: scale(2.6); }
+.tm-cover-pick { display: grid; gap: var(--ui-space-2); justify-items: start; margin: var(--ui-space-2) 0; }
+.tm-cover-pick img { max-width: min(420px, 100%); max-height: 320px; border-radius: 10px; cursor: crosshair; display: block; }
+@media (max-width: 600px) {
+  .tm-cu .ui-row:has(> .ui-segmented) { flex-wrap: wrap; }
+  .tm-cu .ui-row > .ui-segmented { width: 100%; }
+}
+.tm-cu-run .tm-progress { flex: 1 1 160px; margin: 0; }
+/* Show on map in the Photo manager: a small map beside the full-screen photo, a rounded sheet inset
+   on the right; on a phone it takes the lower part of the screen and the photo sits above it. */
+.tm-lightbox { --lb-map-w: clamp(320px, 34vw, 520px); }
+.tm-lb-map { position: fixed; z-index: 1; top: calc(var(--ui-space-3) * 2 + 44px + env(safe-area-inset-top)); right: var(--ui-space-3); bottom: var(--ui-space-3); width: var(--lb-map-w);
+  display: flex; flex-direction: column; overflow: hidden; background: var(--ui-surface); border-radius: var(--ui-radius-lg); box-shadow: 0 10px 40px rgb(0 0 0 / 0.35); }
+.tm-lb-map[hidden] { display: none; }
+.tm-lb-map-canvas { flex: 1; min-height: 0; }
+.tm-lb-map-note { margin: 0; padding: var(--ui-space-2) var(--ui-space-3); color: var(--ui-ink-2); font-size: var(--ui-type-footnote-size); line-height: 1.4; }
+.tm-lb-map-note .ui-button--text { min-height: 0; padding: 0; font-size: inherit; }
+.tm-lightbox.tm-lb-with-map { padding-right: calc(var(--lb-map-w) + var(--ui-space-3)); }
+.tm-lightbox.tm-lb-with-map img { max-width: calc(100vw - var(--lb-map-w) - 112px); }
+.tm-lightbox.tm-lb-with-map figure { max-width: calc(100vw - var(--lb-map-w) - 32px); }
+.tm-lightbox.tm-lb-with-map .tm-lb-next { right: calc(var(--lb-map-w) + var(--ui-space-3) * 2); }
+@media (max-width: 899px) {
+  .tm-lb-map { top: auto; left: var(--ui-space-2); right: var(--ui-space-2); bottom: calc(var(--ui-space-2) + env(safe-area-inset-bottom)); width: auto; height: 38vh; }
+  .tm-lightbox.tm-lb-with-map { padding-right: 0; padding-bottom: calc(38vh + var(--ui-space-2)); }
+  .tm-lightbox.tm-lb-with-map img, .tm-lightbox.tm-lb-with-map figure { max-width: calc(100vw - 16px); }
+  .tm-lightbox.tm-lb-with-map figure:has(.tm-lb-tools:not([hidden])) #lb-img { max-height: calc(62vh - 170px); }
+}
+
+/* The globe's floating list of trips, on the left: Go to trip and Edit on each, pin to the top, and
+   it scrolls when it's longer than the screen. On a phone it sits along the bottom. */
+.tm-globe-trips { position: absolute; z-index: 1; top: calc(72px + env(safe-area-inset-top)); left: var(--ui-space-3); width: min(300px, calc(100vw - 2 * var(--ui-space-3))); max-height: calc(100dvh - 72px - var(--ui-space-3) - env(safe-area-inset-top));
+  box-sizing: border-box; display: flex; flex-direction: column; padding: var(--ui-space-2) 4px 4px; border-radius: var(--ui-radius-md); background: rgb(18 24 38 / 0.82); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border: 1px solid var(--ui-hairline); box-shadow: 0 12px 40px rgb(0 0 0 / 0.16); }
+.tm-globe-trips-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); margin-bottom: 4px; }
+.tm-globe-trips-head h2 { margin-bottom: 0 !important; }
+/* Saved: its own pill above the trip list on a computer, lined up with it; in the list's head on a phone. */
+.tm-globe-corner { position: absolute; z-index: 1; top: calc(72px + env(safe-area-inset-top)); left: var(--ui-space-3); display: flex; gap: var(--ui-space-2); align-items: center; }
+.tm-globe-saved { transition: opacity 0.6s ease, visibility 0s; }
+.tm-globe-saved[hidden], .tm-globe-reset[hidden] { display: none; }
+.tm-globe.touring .tm-globe-saved { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.6s ease, visibility 0s 0.6s; }
+/* Back to the main axis: a small round button beside Saved, only once the globe is tipped or zoomed. */
+.tm-globe .tm-globe-reset { width: 36px; padding: 0; justify-content: center; animation: tm-globe-reset-in 0.3s ease; }
+.tm-globe .tm-globe-reset svg { margin: 0; }
+@keyframes tm-globe-reset-in { from { opacity: 0; transform: scale(0.8); } }
+@media (min-width: 521px) {
+  .tm-globe:has(.tm-globe-corner > :not([hidden])) .tm-globe-trips { top: calc(72px + 48px + env(safe-area-inset-top)); max-height: calc(100dvh - 120px - var(--ui-space-3) - env(safe-area-inset-top)); }
+  .tm-globe-trips-head [data-gt-saved] { display: none; }
+}
+@media (max-width: 520px) { .tm-globe-saved { display: none !important; } .tm-globe-new-trip { display: none !important; } }
+.tm-globe .tm-globe-trips-head .ui-button.tm-globe-new-trip { min-height: 26px; height: 26px; padding: 0 10px; font-size: 12px; font-weight: 600; gap: 4px; }
+.tm-globe .tm-globe-trips-head .tm-globe-new-trip svg { width: 13px; height: 13px; }
+.tm-globe-trips h2 { margin: 0 var(--ui-space-2) 4px; font-size: 13px; font-weight: 600; color: var(--ui-ink-2); }
+.tm-globe-trips ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+.tm-globe-trip { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 2px 6px; border-radius: 8px; }
+.tm-globe-trip:hover { background: var(--ui-fill); }
+.tm-globe-trip img, .tm-globe-trip-ph { flex: none; width: 22px; height: 22px; border-radius: 5px; object-fit: cover; background: var(--ui-fill); }
+.tm-globe-trip-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tm-globe-trip-name strong { font-size: 13px; font-weight: 500; color: var(--ui-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-globe-trip-name small { display: none; }
+/* My trips / Shared with me over the list; a shared trip says whose it is, and can be brought onto your globe. */
+.tm-globe-scope { flex: 1; min-width: 0; }
+.tm-globe-scope button { font-size: 12px; min-height: 26px; padding: 0 8px; white-space: nowrap; }
+.tm-globe-trip-who { font-size: 11px; color: var(--ui-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-globe .tm-globe-trip .tm-globe-was { flex: none; min-height: 22px; padding: 0 8px; font-size: 12px; font-weight: 500; }
+.tm-globe-trips-empty { margin: var(--ui-space-2) 6px; font-size: 13px; color: var(--ui-ink-2); }
+.tm-globe-trip-go { display: inline-flex; gap: 4px; flex: none; }
+.tm-globe-trip-go .tm-pill { min-height: 22px; padding: 0 8px; font-size: 13px; font-weight: 500; }
+.tm-globe-trip-pin { all: unset; flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--ui-ink-3); cursor: pointer; opacity: 0; }
+.tm-globe-trip-pin svg { width: 13px; height: 13px; }
+.tm-globe-trip:hover .tm-globe-trip-pin, .tm-globe-trip-pin:focus-visible, .tm-globe-trip-pin[aria-pressed="true"] { opacity: 1; }
+.tm-globe-trip-pin[aria-pressed="true"] { color: var(--ui-accent); }
+.tm-globe-trip-pin[aria-pressed="true"] svg { fill: currentColor; }
+.tm-globe-trip-pin:focus-visible { outline: 2px solid var(--ui-accent); }
+@media (hover: none) { .tm-globe-trip-pin { opacity: 1; } }
+/* Hide from the globe: grey, on hover; a hidden trip's row is faded and keeps its button showing (in the accent). */
+.tm-globe-trip-hide[aria-pressed="true"] svg { fill: none; }
+.tm-globe-trip.is-hidden > .tm-globe-trip-thumb, .tm-globe-trip.is-hidden > .tm-globe-trip-name { opacity: 0.45; }
+/* Pin from the photo: pointing at a trip's photo shows a pin on it; a pinned trip's row has a light
+   wash of the trip colour, the same as its lines and dots. */
+.tm-globe-trip-thumb { all: unset; position: relative; flex: none; display: grid; width: 22px; height: 22px; border-radius: 5px; cursor: pointer; }
+.tm-globe-trip-thumb > img, .tm-globe-trip-thumb > .tm-globe-trip-ph { grid-area: 1 / 1; }
+.tm-globe-trip-pinmark { grid-area: 1 / 1; display: grid; place-items: center; border-radius: 5px; background: rgb(10 14 24 / 0.6); color: #fff; opacity: 0; transition: opacity 0.15s; }
+.tm-globe-trip-pinmark svg { width: 13px; height: 13px; }
+.tm-globe-trip-thumb:hover .tm-globe-trip-pinmark, .tm-globe-trip-thumb:focus-visible .tm-globe-trip-pinmark { opacity: 1; }
+.tm-globe-trip-thumb[aria-pressed="true"] .tm-globe-trip-pinmark svg { fill: currentColor; }
+.tm-globe-trip-thumb:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
+.tm-globe-trip.is-pinned { background: color-mix(in srgb, var(--gt-c, var(--ui-accent)) 16%, transparent); box-shadow: inset 2px 0 0 var(--gt-c, var(--ui-accent)); }
+@media (max-width: 520px) {
+  .tm-globe-trips { top: auto; left: var(--ui-space-2); right: var(--ui-space-2); bottom: calc(var(--ui-space-2) + env(safe-area-inset-bottom)); width: auto; max-height: 42dvh; }
+  .tm-globe:has(#globe-sheet:not([hidden])) .tm-globe-trips, .tm-globe:has(#globe-time:not([hidden])) .tm-globe-trips { display: none; }
+}
+/* The photo line's sizes follow the scroll frame by frame (reelLens), so they must not ease on top of it. */
+.tm-reel > .tm-ri { transition: box-shadow var(--ui-motion-standard); }
+/* An empty journal is one quiet link at the end of the stop (journal.js). */
+.tm-journal-empty .ui-button--text { display: inline-flex; align-items: center; gap: var(--ui-space-1); padding-left: var(--ui-space-4); color: var(--ui-ink-2); font-size: var(--ui-type-footnote-size); font-weight: 500; }
+.tm-journal-empty .ui-button--text:hover { color: var(--ui-accent); }
+.tm-journal-empty svg { width: 14px; height: 14px; }
+/* With the sidebar hidden on a computer, Details sits on the top bar's middle line beside the layers button, and the
+   tucked-away Photos pill lines up under its right edge. */
+@media (min-width: 900px) {
+  .tm-panel-show { top: calc(var(--ui-space-3) + env(safe-area-inset-top) + 9px); }
+  html.tm-panel-off .tm-strip-ctl.min { right: var(--ui-space-3); top: calc(var(--bar-b, 74px) + var(--ui-space-2)); }
+}
+
+/* Clean-up settings that can't be changed here: plainly greyed, with the reason and the way to change them above. */
+.tm-cu--locked .ui-group { opacity: .5; }
+.tm-cu--locked :disabled { cursor: not-allowed; }
+.tm-cu-locked { position: sticky; top: 0; z-index: 2; }
+.tm-cu-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 var(--ui-space-3); padding: 12px 14px; border-radius: 16px; background: var(--ui-fill); }
+.tm-cu-scope label { font-weight: 600; }
+.tm-cu-scope .tm-select { max-width: 100%; }
+
+/* The top bar's buttons, from New trip to Edit, are icons on a computer; hovering one (or tabbing to it) opens it
+   out to show its name beside the icon. Phones keep plain round icons (see the phone rules). */
+@media (min-width: 900px) {
+  .tm-bar .tm-top > .tm-grow { width: auto; height: 44px; min-height: 44px; padding: 0 12px; gap: 0; border-radius: 999px; justify-content: flex-start; overflow: hidden; }
+  .tm-bar .tm-top > .tm-grow svg { flex: none; width: 20px; height: 20px; }
+  .tm-bar .tm-top > .tm-grow > span { display: inline-block; max-width: 0; opacity: 0; margin-left: 0; overflow: hidden; white-space: nowrap; font-size: 14px; font-weight: 600;
+    transition: max-width var(--ui-motion-standard), opacity var(--ui-motion-standard), margin-left var(--ui-motion-standard); }
+  .tm-bar .tm-top > .tm-grow:hover > span, .tm-bar .tm-top > .tm-grow:focus-visible > span { max-width: 12em; opacity: 1; margin-left: 8px; }
+}
+@media (min-width: 900px) and (prefers-reduced-motion: reduce) { .tm-bar .tm-top > .tm-grow > span { transition: none; } }
+
+/* Airport layover only, in Edit trip's stop: a checkbox row like the others, at row-title size. */
+.tm-layover { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.tm-layover input { width: 18px; height: 18px; margin: 0; accent-color: var(--ui-accent); }
+/* Tag people: the face of someone not named yet, ringed on each photo. */
+.tm-browse-img { position: relative; }
+.tm-ring { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid var(--ui-accent); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.45), inset 0 0 0 1px rgb(0 0 0 / 0.45); pointer-events: none; }
+/* Birthday: a pill, and a small pop-up to add or change it. */
+.tm-born-pill { min-height: 36px; background: var(--ui-fill); color: var(--ui-ink); }
+.tm-born-pop { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--ui-space-2); margin: var(--ui-space-2) 0; padding: var(--ui-space-3); border-radius: var(--ui-radius-md); background: var(--ui-surface); box-shadow: var(--tm-float, none); max-width: 520px; }
+.tm-born-pop .tm-field { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; min-height: 0; height: auto; padding: 0; }
+.tm-born-pop .tm-field > span { flex: none; }
+.tm-born-pop .tm-field input { flex: none; height: 40px; padding: 0 var(--ui-space-2); border-radius: var(--ui-radius-md); background: var(--ui-fill); }
+/* Find faces / Read numbers: how long, by trip. */
+.tm-est { margin-top: 4px; }
+.tm-est summary { cursor: pointer; color: var(--ui-accent); width: max-content; }
+.tm-est ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
+.tm-est li { display: flex; justify-content: space-between; gap: var(--ui-space-3); max-width: 420px; }

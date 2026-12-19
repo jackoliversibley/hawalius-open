@@ -83,6 +83,7 @@ const VEHICLES = (() => {
   };
 })();
 VEHICLES.road = VEHICLES.car;
+VEHICLES.ev = VEHICLES.car; // an electric car looks like any other car
 VEHICLES.boat = VEHICLES.ferry;
 
 // The design and colours to use for a mode: the trip's choice if it has one, else the mode's default.

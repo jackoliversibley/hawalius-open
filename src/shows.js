@@ -2,7 +2,7 @@
 // and the slideshow maker. Pick an idea ("Someone over the years", "Best of a trip" ...), who or what it's about and
 // some music; the photos are picked across every trip you can see (scripts/shows.mjs, window.Shows), and you can take
 // any out before saving. Shows are saved by worker/shows.js and played by src/show.js. Opened from a trip it shows
-// that trip's (Jack, 18 Dec), and you tick other trips to see theirs too; from the globe it shows every trip's.
+// that trip's, and you tick other trips to see theirs too; from the globe it shows every trip's.
 {
 const TM = window.TM;
 const $ = (id) => document.getElementById(id);
@@ -92,7 +92,7 @@ function filterHTML() {
   const every = all.every((t) => st.trips.has(t.id));
   return `<fieldset class="tm-saved-trips"><legend class="ui-footnote ui-secondary">Trips</legend>
     <label class="tm-walk-check"><input type="checkbox" data-trips-all${every ? " checked" : ""}> All trips</label>
-    ${all.map((t) => `<label class="tm-walk-check"><input type="checkbox" data-trip="${esc(t.id)}"${st.trips.has(t.id) ? " checked" : ""}> ${esc(t.title)} <span class="ui-chip">${count(t.id)}</span></label>`).join("")}</fieldset>`;
+    ${all.map((t) => `<label class="tm-walk-check"><input type="checkbox" data-trip="${esc(t.id)}"${st.trips.has(t.id) ? " checked" : ""}> ${esc(tripName(t))} <span class="ui-chip">${count(t.id)}</span></label>`).join("")}</fieldset>`;
 }
 function walksHTML() {
   const list = walks().filter((w) => st.trips.has(w.t.id));
@@ -102,7 +102,7 @@ function walksHTML() {
     return `<li><button class="tm-show-tile" data-walk="${esc(t.id)}" data-walk-id="${esc(x.id)}">
     <span class="tm-show-tile-img"${h ? ` style="background-image:url('${esc(h).replace(/'/g, "%27")}')"` : ""}>${h ? "" : PLAY}</span>
     <span class="ui-headline">${esc(x.name || "Walkthrough")}</span>
-    <span class="ui-footnote ui-secondary">${esc([`Walkthrough · ${t.title}`, x.music ? "music" : ""].filter(Boolean).join(" · "))}</span>
+    <span class="ui-footnote ui-secondary">${esc([`Walkthrough · ${tripName(t)}`, x.music ? "music" : ""].filter(Boolean).join(" · "))}</span>
   </button></li>`;
   }).join("")}</ul>`;
 }
@@ -131,13 +131,13 @@ function linkHTML() {
     <p class="ui-secondary">When Claude makes you something on claude.ai from your photos, such as an interactive slideshow (an artifact), paste its link here to keep it with your shows. Copy the link from the artifact's Share or Publish button. It opens only for people it's shared with on claude.ai; slideshows saved by Claude through Hawalius appear here by themselves.</p>
     <label>Title<input class="ui-input" data-f="title" value="${esc(b.title)}" maxlength="100"></label>
     <label>Address<input class="ui-input" data-f="url" value="${esc(b.url)}" placeholder="https://claude.ai/…" inputmode="url"></label>
-    <fieldset class="tm-saved-trips"><legend class="ui-footnote ui-secondary">Trips it's from (so it shows with them)</legend>${TM.trips().map((t) => `<label class="tm-walk-check"><input type="checkbox" data-link-trip="${esc(t.id)}"${(b.trips || []).includes(t.id) ? " checked" : ""}> ${esc(t.title)}</label>`).join("")}</fieldset>
+    <fieldset class="tm-saved-trips"><legend class="ui-footnote ui-secondary">Trips it's from (so it shows with them)</legend>${TM.trips().map((t) => `<label class="tm-walk-check"><input type="checkbox" data-link-trip="${esc(t.id)}"${(b.trips || []).includes(t.id) ? " checked" : ""}> ${esc(tripName(t))}</label>`).join("")}</fieldset>
     <label>Cover photo (optional)<select class="tm-select" data-f="cover">${options([["", "None"], ...coverChoices()], b.cover || "")}</select></label>
     <label>Who can see it<select class="tm-select" data-f="visibility">${options(WHO.slice(0, 2), b.visibility)}</select></label>
     <div class="tm-walk-actions"><button class="ui-button ui-button--primary" data-act="save-link">Save link</button>${b.id ? '<button class="ui-button ui-button--destructive" data-act="delete">Delete</button>' : ""}</div>
     <p class="ui-footnote ui-secondary" aria-live="polite">${esc(st.msg)}</p></div>`;
 }
-const coverChoices = () => TM.trips().flatMap((t) => { const h = t.hero || t.stops.find((s) => s.hero)?.hero; return h ? [[h, t.title]] : []; });
+const coverChoices = () => TM.trips().flatMap((t) => { const h = t.hero || t.stops.find((s) => s.hero)?.hero; return h ? [[h, tripName(t)]] : []; });
 
 function buildHTML() {
   const b = st.b, idea = window.Shows.IDEAS.find((x) => x.id === b.idea) || window.Shows.IDEAS[0];
@@ -147,9 +147,9 @@ function buildHTML() {
   const years = [...new Set(trips.flatMap((t) => window.PhotoFilter.entriesOf([t]).map((x) => String(x.p.taken || "").slice(0, 4)).filter(Boolean)))].sort().reverse();
   const field = ask === "person" ? `<label>Who${names.length ? `<select class="tm-select" data-f="person">${opts(options(names.map((n) => [n, n]), b.person))}</select>` : `<span class="ui-secondary">Name people in the Photo manager first (Tag people). Only a trip's admins can see who is in its photos.</span>`}</label>`
     : ask === "people" ? `<label>Who<select class="tm-select" data-f="person">${opts(options(names.map((n) => [n, n]), b.person))}</select></label><label>And<select class="tm-select" data-f="person2">${opts(options(names.map((n) => [n, n]), b.person2))}</select></label>`
-    : ask === "trip" ? `<label>Trip<select class="tm-select" data-f="trip">${opts(options(trips.map((t) => [t.id, t.title]), b.trip))}</select></label>`
+    : ask === "trip" ? `<label>Trip<select class="tm-select" data-f="trip">${opts(options(trips.map((t) => [t.id, tripName(t)]), b.trip))}</select></label>`
     : ask === "year" ? `<label>Year<select class="tm-select" data-f="year">${opts(options(years.map((y) => [y, y]), b.year))}</select></label>`
-    : ask === "place" ? `<label>Where<select class="tm-select" data-f="place">${opts(options(trips.flatMap((t) => t.stops.map((s) => [`${s.lat},${s.lng}`, `${s.name} (${t.title})`])), b.place))}</select></label>`
+    : ask === "place" ? `<label>Where<select class="tm-select" data-f="place">${opts(options(trips.flatMap((t) => t.stops.map((s) => [`${s.lat},${s.lng}`, `${s.name} (${tripName(t)})`])), b.place))}</select></label>`
     : `<label>Tags<input class="ui-input" data-f="tags" value="${esc(b.tags || "")}" placeholder="beach, sunset"></label>`;
   const picks = b.items || [];
   const n = picks.filter((x) => x.src).length;
@@ -216,8 +216,8 @@ function pick() {
     const x = g.picked[0];
     const card = idea.cards === "year" ? { title: g.key, ...(b.ages && born && b.person ? { sub: S.ageText(b.person, S.ageOn(born, x.p.taken)) } : {}) }
       : idea.cards === "age" ? { title: S.ageText(b.person, +g.key), sub: g.key === "?" ? "" : String(x.p.taken || "").slice(0, 4) }
-      : idea.cards === "trip" ? { title: x.t.title, sub: String(x.p.taken || "").slice(0, 4) }
-      : idea.cards === "stop" ? { title: x.s?.name || x.t.title } : null;
+      : idea.cards === "trip" ? { title: tripBareName(x.t.title), sub: String(x.p.taken || "").slice(0, 4) }
+      : idea.cards === "stop" ? { title: x.s?.name || tripBareName(x.t.title) } : null;
     if (card && groups.length > 1) items.push({ card: { title: String(card.title), ...(card.sub ? { sub: String(card.sub) } : {}) } });
     for (const y of g.picked) items.push(itemOf(y, b));
   }
@@ -232,7 +232,7 @@ function itemOf(x, b) {
   return { src: x.p.src, thumb: x.p.thumb, w: x.p.w, h: x.p.h, taken: x.p.taken, trip: x.t.id, stop: x.s?.id, label, caption: label };
 }
 const titleFor = (idea, b) => idea.ask === "person" ? (idea.id === "birthdays" ? `${b.person}'s birthdays` : idea.id === "person-ages" ? `${b.person}, growing up` : `${b.person} over the years`)
-  : idea.ask === "people" ? `${b.person} and ${b.person2}` : idea.ask === "trip" ? `Best of ${TM.trips().find((t) => t.id === b.trip)?.title || "the trip"}`
+  : idea.ask === "people" ? `${b.person} and ${b.person2}` : idea.ask === "trip" ? `Best of ${(() => { const t = TM.trips().find((x) => x.id === b.trip); return t ? tripName(t) : "the trip"; })()}`
   : idea.ask === "year" ? `${b.year} in review` : idea.ask === "place" ? "Same place, different years" : `${b.tags}`.replace(/(^|, )(\w)/g, (m, a, c) => a + c.toUpperCase());
 
 // ---------- Actions ----------
