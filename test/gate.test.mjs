@@ -982,3 +982,27 @@ test("a missing image is a 404, never the app's page", async () => {
   // A page still gets the app (or the gate's own answer).
   assert.notEqual((await call("/somewhere", { headers: { Cookie: c, "Sec-Fetch-Dest": "document", Accept: "text/html" } })).status, 404);
 });
+
+test("ten wrong passwords for one account pause its password for a while, whichever network they come from", async () => {
+  const { PASSWORD_LOCK } = await import("../worker/gate/gate.js");
+  const { call, store } = setup();
+  await addCode(store);
+  await store.update("c1", { name: "Sam", email: "sam@example.com", active: true });
+  await setPassword(call, cookieOf(await call("/", post({ code: "kiwi-otter-4821" }))));
+  const now = Date.now();
+  // Wrong tries from many networks, so the per-network limit never bites.
+  for (let i = 0; i < PASSWORD_LOCK.wrong - 1; i++) await store.logSignIn({ at: now - 1000, code_id: "c1", outcome: "wrong", net: `n${i}` });
+  const wrong = await call("/", post({ email: "sam@example.com", password: "not the password" }));
+  assert.equal(wrong.status, 401);
+  assert.equal((await store.signIns(0))[0].code_id, "c1", "a wrong password is counted against the account");
+  // Now even the right password waits.
+  const locked = await call("/", post({ email: "sam@example.com", password: PW }));
+  assert.equal(locked.status, 429);
+  assert.match(await locked.text(), /Too many wrong passwords/);
+  // Someone else's account is untouched, and an unknown email is counted against nobody.
+  await call("/", post({ email: "nobody@example.com", password: "whatever it is" }));
+  assert.equal((await store.signIns(0))[0].code_id, "");
+  // Once the tries are older than the window, the password works again.
+  for (const e of store.events) e.at = now - (PASSWORD_LOCK.minutes + 1) * 60000;
+  assert.equal((await call("/", post({ email: "sam@example.com", password: PW }))).status, 303);
+});

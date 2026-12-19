@@ -895,7 +895,17 @@ export const TOOLS = [
         const res = await (c.env.SAFE_FETCH || fetch)(u.href, { redirect: "follow", headers: { accept: "image/jpeg,image/*" } }).catch(() => null);
         if (!res?.ok) fail(`Couldn't download the photo (${res ? res.status : "no answer"})`);
         if (+res.headers.get("content-length") > MAX_PHOTO) fail("The photo is over 8 MB");
-        raw = new Uint8Array(await res.arrayBuffer());
+        // A sender needn't say how much it is sending, so stop reading once it passes the limit.
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of res.body || []) {
+          size += chunk.byteLength;
+          if (size > MAX_PHOTO) fail("The photo is over 8 MB"); // leaving the loop stops the download
+          chunks.push(chunk);
+        }
+        raw = new Uint8Array(size);
+        let at = 0;
+        for (const chunk of chunks) { raw.set(chunk, at); at += chunk.byteLength; }
       } else fail("Send the photo as data (base64) or url");
       if (raw.length > MAX_PHOTO) fail("The photo is over 8 MB. Send a smaller copy (about 1600 px across is plenty).");
       const img = prepare(raw);

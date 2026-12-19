@@ -301,3 +301,46 @@ test("a walkthrough's best photos prefer ones with a location, unless a stop has
   assert.deepEqual(S.walkPhotos({ photos: "top", top: 2 }, t, s, photos).map((p) => p.src).sort(), ["b", "c"]);
   assert.equal(S.walkPhotos({ photos: "top", top: 3 }, t, s, photos).length, 3);
 });
+
+test("a link takes a Collaborator or Trip admin of every trip in it, and stops showing a trip they lose", async () => {
+  const { call, store, MEDIA } = site();
+  const show = { kind: "slideshow", title: "Theirs", items: [{ src: "photos/mine/a.jpg" }], visibility: "link" };
+  // Kit only views Sam's trip: Kit can keep a show of it, or show it to the trip's people, but not publish it.
+  await store.setGrant("c2", "mine", "view");
+  assert.equal((await call(c2, "/api/shows/kits", { method: "PUT", body: JSON.stringify(show) })).status, 403);
+  assert.equal((await call(c2, "/api/shows/kits", { method: "PUT", body: JSON.stringify({ ...show, visibility: "people" }) })).status, 200);
+  // As a Collaborator, Kit can.
+  await store.setGrant("c2", "mine", "edit");
+  store.rows.set("c2", { id: "c2", name: "Kit", active: 1, role: "user" });
+  const made = await call(c2, "/api/shows/kits", { method: "PUT", body: JSON.stringify(show) });
+  assert.equal(made.status, 200);
+  const { sharedShow } = await import("../worker/shows.js");
+  const { tripAccess } = await import("../worker/gate/access.js");
+  const env = { MEDIA, ASSETS: { fetch: async () => new Response("x", { status: 404 }) } };
+  const load = async (id) => JSON.parse(new TextDecoder().decode(MEDIA.m.get(`trips/${id}.json`)));
+  const makerCan = async (maker) => { const row = await store.get(maker); return row?.active ? tripAccess(env, { id: row.id }, { store }) : null; };
+  const photos = async () => (await (await sharedShow(new Request(made.body.link + "/data"), env, load, makerCan)).json()).items.filter((x) => x.src).length;
+  assert.equal(await photos(), 1);
+  // Back to a Viewer, or taken off the trip: the link no longer shows that trip's photos.
+  await store.setGrant("c2", "mine", "view");
+  assert.equal(await photos(), 0);
+  // Their code turned off: the link ends.
+  await store.setGrant("c2", "mine", "edit");
+  store.rows.set("c2", { id: "c2", name: "Kit", active: 0, role: "user" });
+  assert.equal((await sharedShow(new Request(made.body.link + "/data"), env, load, makerCan)).status, 404);
+});
+
+test("a walkthrough can't name someone else's music to get hold of it", async () => {
+  const { call, MEDIA, store } = site();
+  const trip = (music) => ({ trip: { id: "kits", title: "Kit's", year: 2024, stops: [{ id: "s1", name: "Stop", lat: 1, lng: 1 }], walkthroughs: [walkthrough("top", { id: "top", name: "Top", music })] }, photos: [] });
+  const put = (user, body) => call(user, "/api/trips/kits", { method: "PUT", body: JSON.stringify(body) });
+  assert.equal((await put(c2, trip({ owner: "c1", id: "song" }))).status, 403);
+  assert.equal((await put(c2, trip([{ owner: "library", id: "calm" }, { owner: "c1", id: "song" }]))).status, 403);
+  assert.equal((await call(c2, "/api/music/c1/song?trip=kits")).status, 404);
+  assert.equal((await put(c2, trip({ owner: "library", id: "calm" }))).status, 200);
+  assert.equal((await put(c2, trip({ owner: "c2", id: "own" }))).status, 200);
+  // Music a trip already has stays when someone else saves the trip.
+  const rec = JSON.parse(new TextDecoder().decode(MEDIA.m.get("trips/mine.json")));
+  await store.setGrant("c2", "mine", "edit");
+  assert.equal((await call(c2, "/api/trips/mine", { method: "PUT", body: JSON.stringify({ trip: { ...rec.trip, title: "Renamed" }, photos: rec.photos }) })).status, 200);
+});

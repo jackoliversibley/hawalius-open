@@ -554,8 +554,14 @@ passwords and tokens are stored only as keyed or salted hashes. Viewers get phot
 allows, in the data and in the photo files. Session cookies are tied to the credentials that made them, so a new
 password, code or `ADMIN_CODE` signs out every older session. Pages carry a Content Security Policy and can't be
 framed by other sites, and fonts, styles and scripts all come from the site itself. Login codes are limited per
-network and by a site-wide brake, uploads are capped, and photo links given to Claude are only fetched from the
-public internet. Found a problem? Please report it privately: see [SECURITY.md](SECURITY.md).
+network and by a site-wide brake, an account's password pauses for 15 minutes after ten wrong tries, uploads are
+capped, and photo links given to Claude are only fetched from the public internet. Sharing photos by link, from the
+app or from Claude, takes a Collaborator or Trip admin of the trip.
+
+Worth knowing when you run a site: signing out clears the cookie on that device, and changing your password is what
+ends sessions everywhere. A temporary photo link from Claude works until it expires (a week at most), and only
+changing `SESSION_SECRET` ends it sooner. A site admin can give anyone a new login code, which lets that person set
+a new password, so choose site admins as you would choose who holds the server. Found a problem? Please report it privately: see [SECURITY.md](SECURITY.md).
 
 ## More
 

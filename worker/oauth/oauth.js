@@ -15,7 +15,7 @@
 //   POST /oauth/token                             authorization_code and refresh_token grants
 import { checkPassword } from "../gate/passwords.js";
 import { hmacHex, normalise, sameText } from "../gate/codes.js";
-import { codesPaused, logTry, networkKey, PAUSED, readSignedIn, storeOf } from "../gate/gate.js";
+import { codesPaused, logTry, networkKey, PAUSED, LOCKED, passwordLocked, readSignedIn, storeOf } from "../gate/gate.js";
 import { doc, esc, HTML_HEADERS } from "../gate/pages.js";
 import { D1OAuthStore } from "./store.js";
 
@@ -158,10 +158,13 @@ async function identify(env, codes, typed, paused = false) {
 }
 
 // Email and password (worker/gate/passwords.js), for people who have one.
+// { locked: true } once the account has seen too many wrong passwords (passwordLocked in gate.js); { wrong: id } for
+// a wrong password on a real account, so the try is counted against it.
 async function identifyByPassword(codes, email, password) {
   const c = codes && (await codes.byEmail(String(email || "").trim().toLowerCase()));
   if (!c || !c.active || c.shared || !c.password_hash || (ADMIN_ONLY && !isAdminCode(c))) return null;
-  return (await checkPassword(String(password || ""), c.password_hash)) ? { who: c.id, code_hash: c.code_hash } : null;
+  if (await passwordLocked(codes, c.id)) return { locked: true, account: c.id };
+  return (await checkPassword(String(password || ""), c.password_hash)) ? { who: c.id, code_hash: c.code_hash } : { wrong: c.id };
 }
 
 async function sessionIdentity(request, env, codes) {
@@ -196,7 +199,9 @@ async function authorize(request, env, store, codes, url) {
     const paused = !raw.email && (await codesPaused(codes));
     id = raw.email ? await identifyByPassword(codes, raw.email, raw.code) : await identify(env, codes, normalise(raw.code), paused);
     if (!id && paused) { await logTry(env, codes, request, "limited"); return consentPage({ client, params, signedIn: false, error: PAUSED }, 429); }
-    if (!id) await logTry(env, codes, request, "wrong");
+    if (id?.locked) { await logTry(env, codes, request, "limited", id.account); return consentPage({ client, params, signedIn: false, error: LOCKED }, 429); }
+    if (id?.wrong) { await logTry(env, codes, request, "wrong", id.wrong); id = null; }
+    else if (!id) await logTry(env, codes, request, "wrong");
     if (!id) return consentPage({ client, params, signedIn: false, error: ADMIN_ONLY ? "That isn't an admin's code. Only admins can connect for now." : "That email and password don't match. A login code alone can't connect: sign in to Hawalius with it first and set a password." }, 401);
     if (id.who !== "admin") await codes.touch(id.who, Date.now());
   }

@@ -52,6 +52,16 @@ export async function codesPaused(store, now = Date.now()) {
   if (!store?.wrongSince) return false;
   try { return (await store.wrongSince(now - BRAKE.minutes * 60000)) >= BRAKE.wrong; } catch { return false; }
 }
+// Guessing one person's password. The ten tries a minute are per network, so someone with many addresses could
+// otherwise keep guessing at one account. After this many wrong passwords for an account in a few minutes, its
+// password stops being checked until they are over (a login code from an admin still gets its owner in). A wrong
+// try is logged against the account, never the password.
+export const PASSWORD_LOCK = { wrong: 10, minutes: 15 };
+export async function passwordLocked(store, id, now = Date.now()) {
+  if (!id || !store?.wrongFor) return false;
+  try { return (await store.wrongFor(id, now - PASSWORD_LOCK.minutes * 60000)) >= PASSWORD_LOCK.wrong; } catch { return false; }
+}
+export const LOCKED = `Too many wrong passwords for this account. Wait ${PASSWORD_LOCK.minutes} minutes and try again, or ask an admin for a new login code.`;
 export const PAUSED = `Too many wrong codes have been tried on this site, so login codes are paused for up to ${BRAKE.minutes} minutes. Try again then, or sign in with your email and password.`;
 
 // Every try goes in the sign-in log, with a keyed hash of the network (never the address) and the country.
@@ -154,9 +164,11 @@ async function login(request, env, store, url) {
     const p = email && store && (await store.byEmail(email));
     // The same slow check runs whether or not the email is known, so timing doesn't say who has an account.
     const usable = p && p.active && !p.shared && p.password_hash;
-    const checked = await checkPassword(String(form.get("password") || ""), usable ? p.password_hash : DUMMY_HASH);
+    const locked = usable && (await passwordLocked(store, p.id));
+    const checked = await checkPassword(String(form.get("password") || ""), usable && !locked ? p.password_hash : DUMMY_HASH);
+    if (locked) { await log("limited", p.id); return loginPage({ error: LOCKED, next, email }, 429); }
     const good = usable && checked;
-    if (!good) { await log("wrong", ""); return loginPage({ error: "That email and password don't match. Forgotten it? Ask an admin for a new code.", next, email }, 401); }
+    if (!good) { await log("wrong", usable ? p.id : ""); return loginPage({ error: "That email and password don't match. Forgotten it? Ask an admin for a new code.", next, email }, 401); }
     await store.touch(p.id, Date.now());
     await log("ok", p.id);
     const isAdmin = p.role === "admin";

@@ -23,7 +23,7 @@ import { readSignals, signalsApi } from "./signals.js";
 import { applyBest, markPanoramas } from "../scripts/likeness.mjs";
 import { normalise as tidyCleanup, problems as cleanupProblems, bestSet, settingsOf } from "../scripts/cleanup.mjs";
 import { CLEANUP_KEY, siteCleanup } from "./settings.js";
-import { showsApi, sharedShow } from "./shows.js";
+import { showsApi, sharedShow, musicOwners, LIBRARY } from "./shows.js";
 
 // A viewer never gets photo locations finer than the trip's setting; collaborators and admins get them exactly.
 function forViewer(t) {
@@ -294,6 +294,12 @@ export async function api(request, env, url, user, deps) {
       const problems = validate({ ...trip, photos });
       if (problems.length) return json({ error: "The trip has problems", problems }, 400);
       const before = old || (built.has(id) ? { trip: built.get(id), photos: built.get(id).photos, routes: built.get(id).routes } : null);
+      // A walkthrough's music is played to everyone who can see the trip, so it must be the saver's own (or the
+      // site's library), or music the trip already had: otherwise naming someone else's track would hand it over.
+      const tracksOf = (t) => (t?.walkthroughs || []).flatMap((w) => (Array.isArray(w?.music) ? w.music : [w?.music])).filter((m) => m && typeof m === "object");
+      const hadTracks = new Set(tracksOf(was).map((m) => `${m.owner}/${m.id}`));
+      const notMine = tracksOf(trip).find((m) => m.owner !== LIBRARY && !musicOwners(user).includes(m.owner) && !hadTracks.has(`${m.owner}/${m.id}`));
+      if (notMine) return json({ error: "A walkthrough can only use your own music or the built-in library" }, 403);
       const foreign = foreignPhotos(id, trip, photos, before);
       if (foreign.length) return json({ error: "The trip names photos from outside its own folder", problems: foreign.slice(0, 10).map((x) => `${x}: photos for this trip live in photos/${id}/`) }, 400);
       const rec = { owner: owner || user.id, trip, photos, routes: await routes(env, trip, before), saved: new Date().toISOString() };
@@ -356,6 +362,15 @@ const crossSite = (request, url) => {
   return !!o && o !== url.origin && !["GET", "HEAD", "OPTIONS"].includes(request.method);
 };
 
+// What the maker of a show shared by link may do now, for worker/shows.js: their access to each trip, or null when
+// their account is gone or turned off.
+async function makerAccess(env, maker, deps) {
+  if (maker === "admin") return tripAccess(env, { id: "admin", admin: true }, deps);
+  const row = await storeOf(env, deps)?.get(maker).catch(() => null);
+  if (!row || !row.active || row.shared) return null;
+  return tripAccess(env, { id: row.person || row.id, admin: row.role === "admin" }, deps);
+}
+
 export async function handle(request, env, deps = {}) {
   const early = earlyPhoto(request, env);
   const res = await answer(request, env, deps, early);
@@ -403,7 +418,7 @@ async function answer(request, env, deps = {}, early = null) {
     // Claude and other MCP clients: /mcp takes an OAuth token (worker/mcp/, worker/oauth/), not the session cookie.
     if (url.pathname === "/mcp") return mcp(request, env, deps, { api, builtIn, record, tripAccess, makeShare });
     // Temporary photo links made by the MCP server's share_photos: open without a login code until they expire.
-    if (url.pathname.startsWith("/shared/show/")) { const built = await builtIn(env, request); return (await sharedShow(request, env, (id) => loadAnyTrip(env, built, id))) || new Response("Not found", { status: 404 }); }
+    if (url.pathname.startsWith("/shared/show/")) { const built = await builtIn(env, request); return (await sharedShow(request, env, (id) => loadAnyTrip(env, built, id), (maker) => makerAccess(env, maker, deps))) || new Response("Not found", { status: 404 }); }
     if (url.pathname.startsWith("/shared/")) return shared(request, env);
     const signIn = await oauth(request, env, deps);
     if (signIn) return signIn;
